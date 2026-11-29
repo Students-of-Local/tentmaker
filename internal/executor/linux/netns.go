@@ -97,7 +97,22 @@ func (e *Executor) writeJobResolvConf() error {
 	if err := os.MkdirAll(e.priv, 0o700); err != nil {
 		return err
 	}
-	return config.WriteAtomic(e.jobResolvConf(), []byte(b.String()), 0o644)
+	path := e.jobResolvConf()
+	data := []byte(b.String())
+	if cur, err := os.ReadFile(path); err == nil && string(cur) == string(data) {
+		return os.Chmod(path, 0o644)
+	}
+	// If the file already exists as a regular file, update it in place rather
+	// than rename-replacing it: PodnsUnit bind-mounts this inode onto
+	// /etc/resolv.conf, and unlinking a mounted file (nlink=0) causes Podman's
+	// rootless netns bind-mount of /etc/resolv.conf to fail with ENOENT.
+	if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			return err
+		}
+		return os.Chmod(path, 0o644)
+	}
+	return config.WriteAtomic(path, data, 0o644)
 }
 
 // netnsTools checks the tools a job's namespace needs.

@@ -216,3 +216,31 @@ func TestUplinkCgroup(t *testing.T) {
 		t.Fatalf("a bad name gave %q", got)
 	}
 }
+
+func TestWriteJobResolvConfPreservesInode(t *testing.T) {
+	v := newEnv(t)
+	must(t, v.e.writeJobResolvConf())
+	st1, err := os.Stat(v.e.jobResolvConf())
+	must(t, err)
+	// Repeated call with same resolvers keeps the exact file inode so
+	// PodnsUnit's bind mount onto /etc/resolv.conf never becomes unlinked.
+	must(t, v.e.writeJobResolvConf())
+	st2, err := os.Stat(v.e.jobResolvConf())
+	must(t, err)
+	if !os.SameFile(st1, st2) {
+		t.Fatal("writeJobResolvConf replaced inode on unchanged content")
+	}
+	// Updating resolvers also updates in place rather than unlinking.
+	must(t, os.WriteFile(v.o.Paths.ResolvConf, []byte("nameserver 1.1.1.1\n"), 0o644))
+	must(t, v.e.writeJobResolvConf())
+	st3, err := os.Stat(v.e.jobResolvConf())
+	must(t, err)
+	if !os.SameFile(st1, st3) {
+		t.Fatal("writeJobResolvConf replaced inode on resolver update")
+	}
+	b, err := os.ReadFile(v.e.jobResolvConf())
+	must(t, err)
+	if !strings.Contains(string(b), "nameserver 1.1.1.1\n") {
+		t.Fatalf("updated resolv.conf:\n%s", b)
+	}
+}
