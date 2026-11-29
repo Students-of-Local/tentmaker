@@ -591,7 +591,7 @@ func (a *app) totalMemory() int64 {
 
 func (a *app) configExists() bool {
 	_, err := os.Stat(a.env.ConfigPath)
-	return err == nil
+	return err == nil || errors.Is(err, os.ErrPermission)
 }
 
 // loadConfig reads the config (defaults when missing) and reports whether
@@ -600,6 +600,14 @@ func (a *app) loadConfig() (config.Config, bool, error) {
 	exists := a.configExists()
 	cfg, err := config.Load(a.env.ConfigPath, a.totalMemory(), a.env.CPUs())
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			cmd := "tentmaker " + shellJoin(a.args)
+			fix := "sudo " + cmd
+			if a.env.GOOS == "windows" {
+				fix = "open PowerShell as Administrator and run: " + cmd
+			}
+			return cfg, exists, &cliError{code: ExitRoot, msg: fmt.Sprintf("can't read %s: %v", a.env.ConfigPath, err), fix: fix}
+		}
 		return cfg, exists, fail("fix "+a.env.ConfigPath+" or rerun `sudo tentmaker setup`", "%v", err)
 	}
 	return cfg, exists, nil

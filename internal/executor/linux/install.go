@@ -381,10 +381,10 @@ func Install(ctx context.Context, o Options) error {
 	if err := os.Remove(filepath.Join(envDir, "10-tentmaker.conf")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := writeRoot(h, e.managerEnvFile(), []byte(managerEnvText(filepath.Join(e.root, ".config"), e.runtimeDir(uid))), 0o644); err != nil {
+	if err := writeRoot(h, e.managerEnvFile(), []byte(e.managerEnvText(uid)), 0o644); err != nil {
 		return err
 	}
-	if err := writeRoot(h, e.podmanConf(), []byte(podmanConfText), 0o644); err != nil {
+	if err := writeRoot(h, e.podmanConf(), []byte(e.podmanConfText()), 0o644); err != nil {
 		return err
 	}
 	link := filepath.Join(e.root, ".config", "systemd", "user", "sockets.target.wants", "podman.socket")
@@ -639,6 +639,8 @@ func (e *Executor) managerEnvFile() string {
 	return filepath.Join(e.root, ".config", "environment.d", "zz-tentmaker.conf")
 }
 
-func managerEnvText(configHome, runtimeDir string) string {
-	return "# Written by tentmaker setup.\nXDG_CONFIG_HOME=" + configHome + "\nXDG_RUNTIME_DIR=" + runtimeDir + "\n"
+func (e *Executor) managerEnvText(uid int) string {
+	return "# Written by tentmaker setup.\nXDG_CONFIG_HOME=" + filepath.Join(e.root, ".config") +
+		"\nXDG_RUNTIME_DIR=" + e.runtimeDir(uid) +
+		"\nCONTAINERS_CONF_OVERRIDE=" + e.podmanConf() + "\n"
 }

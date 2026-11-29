@@ -302,6 +302,7 @@ func (e *Executor) asRunner(uid int, timeout time.Duration, args ...string) Cmd 
 		"HOME=" + e.root,
 		"XDG_RUNTIME_DIR=" + e.runtimeDir(uid),
 		"XDG_CONFIG_HOME=" + filepath.Join(e.root, ".config"),
+		"CONTAINERS_CONF_OVERRIDE=" + e.podmanConf(),
 	}
 	return Cmd{Path: "runuser", Args: append(argv, args...), Timeout: timeout}
 }

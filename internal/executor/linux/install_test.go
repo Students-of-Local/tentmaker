@@ -144,7 +144,8 @@ func TestInstall(t *testing.T) {
 	// 99-environment.conf, which may name another user's.
 	envd := read(filepath.Join(root, ".config", "environment.d", "zz-tentmaker.conf"))
 	if !strings.Contains(envd, "\nXDG_CONFIG_HOME="+root+"/.config\n") ||
-		!strings.Contains(envd, "\nXDG_RUNTIME_DIR="+filepath.Join(v.dir, "run-user", "1234")+"\n") {
+		!strings.Contains(envd, "\nXDG_RUNTIME_DIR="+filepath.Join(v.dir, "run-user", "1234")+"\n") ||
+		!strings.Contains(envd, "\nCONTAINERS_CONF_OVERRIDE="+filepath.Join(root, ".config", "containers", "containers.conf")+"\n") {
 		t.Errorf("environment.d:\n%s", envd)
 	}
 	if "zz-tentmaker.conf" < "99-environment.conf" || "zz-tentmaker.conf" < "990-snapd.conf" {
@@ -153,8 +154,14 @@ func TestInstall(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".config", "environment.d", "10-tentmaker.conf")); !os.IsNotExist(err) {
 		t.Error("the old environment.d file survived setup")
 	}
-	if !strings.Contains(read(filepath.Join(root, ".config", "containers", "containers.conf")), `cgroup_manager = "cgroupfs"`) {
-		t.Error("containers.conf does not pick the cgroupfs manager")
+	conf := read(filepath.Join(root, ".config", "containers", "containers.conf"))
+	for _, wantConf := range []string{`cgroup_manager = "cgroupfs"`, `log_driver = "k8s-file"`, `events_logger = "file"`} {
+		if !strings.Contains(conf, wantConf) {
+			t.Errorf("containers.conf lacks %s:\n%s", wantConf, conf)
+		}
+	}
+	if strings.Contains(conf, `firewall_driver = "none"`) {
+		t.Errorf("non-WSL containers.conf disabled firewall_driver:\n%s", conf)
 	}
 	if l, _ := os.Readlink(filepath.Join(root, ".config", "systemd", "user", "sockets.target.wants", "podman.socket")); l != "/usr/lib/systemd/user/podman.socket" {
 		t.Errorf("podman.socket link %q", l)
@@ -338,4 +345,17 @@ func TestUninstall(t *testing.T) {
 	}
 	v.f.noUser = true
 	must(t, Uninstall(ctx, v.o, true))
+}
+
+func TestInstallWSLDisablesContainerFirewall(t *testing.T) {
+	ctx := context.Background()
+	v := newEnv(t)
+	v.hostFixture(t)
+	must(t, os.WriteFile(v.o.Paths.OSRelease, []byte("6.6.0-microsoft-standard-WSL2\n"), 0o644))
+	must(t, Install(ctx, v.o))
+	conf, err := os.ReadFile(filepath.Join(v.dir, "state", "linux", ".config", "containers", "containers.conf"))
+	must(t, err)
+	if !strings.Contains(string(conf), `firewall_driver = "none"`) {
+		t.Fatalf("WSL containers.conf did not disable firewall_driver:\n%s", conf)
+	}
 }
