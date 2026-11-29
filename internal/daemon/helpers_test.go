@@ -326,6 +326,10 @@ func TestDoctorFindings(t *testing.T) {
 	if rep.OK || !strings.Contains(fmt.Sprint(rep.Checks), "not set up yet") {
 		t.Errorf("not set up: %+v", rep)
 	}
+	rep = Doctor(context.Background(), DoctorInput{ConfigPath: "/x", ConfigExists: true, ConfigErr: os.ErrPermission, Config: cfg})
+	if rep.OK || !strings.Contains(fmt.Sprint(rep.Checks), "sudo tentmaker doctor") {
+		t.Errorf("permission denied config: %+v", rep)
+	}
 }
 
 func TestChannel(t *testing.T) {

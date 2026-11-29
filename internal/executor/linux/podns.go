@@ -60,6 +60,18 @@ func (e *Executor) startPodman(ctx context.Context, uid, gid int, store string) 
 	if err := e.writeJobResolvConf(); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(e.podmanConf()), 0o755); err != nil {
+		return err
+	}
+	if err := writeRoot(e.h, e.podmanConf(), []byte(e.podmanConfText()), 0o644); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(e.managerEnvFile()), 0o755); err != nil {
+		return err
+	}
+	if err := writeRoot(e.h, e.managerEnvFile(), []byte(e.managerEnvText(uid)), 0o644); err != nil {
+		return err
+	}
 	e.stopPodns(ctx)
 	// Stop only the manager. user-runtime-dir@ stays up, so podman's socket
 	// file outlives the restart and the new manager listens on it again.
@@ -111,14 +123,27 @@ func (e *Executor) podmanConf() string {
 	return filepath.Join(e.root, ".config", "containers", "containers.conf")
 }
 
-// podmanConfText makes containers use the cgroupfs manager. The systemd one
-// needs the user bus, which no podman command sees (PodnsUnit hides it), and
-// crun would ask the system bus instead, which refuses. With cgroupfs a
-// job's containers stay in the job's cgroup and count against its limits.
-const podmanConfText = `# Written by tentmaker setup.
+// podmanConfText makes containers use the cgroupfs manager and file-backed
+// logs/events. PodnsUnit hides /run/user/<uid>/bus and /run/systemd so
+// neither jobs nor podman helpers try to reach systemd (the systemd cgroup
+// manager, journald, or netavark's systemd-run wrapper for aardvark-dns).
+// With cgroupfs a job's containers stay in the job's cgroup and count
+// against its limits. On WSL, netavark's default nftables driver fails on
+// kernels without CONFIG_NFT_FIB_IPV6, so disable the firewall driver there.
+func (e *Executor) podmanConfText() string {
+	text := `# Written by tentmaker setup.
+[containers]
+log_driver = "k8s-file"
+
 [engine]
 cgroup_manager = "cgroupfs"
+events_logger = "file"
 `
+	if e.onWSL() {
+		text += "\n[network]\nfirewall_driver = \"none\"\n"
+	}
+	return text
+}
 
 // jobMounts are the mount properties a job's unit and PodnsUnit share: the
 // jobs' resolv.conf, and the paths a job must not reach. home is the
@@ -126,6 +151,12 @@ cgroup_manager = "cgroupfs"
 func (e *Executor) jobMounts(uid int, home string) []string {
 	rt := e.runtimeDir(uid)
 	props := []string{
+		// Replace /run/systemd with an empty root-owned tmpfs before binding
+		// resolv.conf (whose symlink on systemd-resolved hosts lands under
+		// /run/systemd/resolve). That hides /run/systemd/system so netavark's
+		// is_using_systemd() is false and spawns aardvark-dns directly instead
+		// of invoking systemd-run --user (which fails with the user bus hidden).
+		"TemporaryFileSystem=/run/systemd:mode=0755",
 		"BindReadOnlyPaths=" + e.jobResolvConf() + ":/etc/resolv.conf",
 		// The user bus and manager sockets sit at fixed paths this uid owns; a
 		// job on them could point podman.service at a config it wrote.
@@ -159,7 +190,8 @@ func (e *Executor) podnsArgs(uid, gid int, netns, store string) []string {
 		args = append(args, "-p", p)
 	}
 	for _, kv := range []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=" + e.root,
-		"XDG_RUNTIME_DIR=" + e.runtimeDir(uid), "XDG_CONFIG_HOME=" + filepath.Join(e.root, ".config")} {
+		"XDG_RUNTIME_DIR=" + e.runtimeDir(uid), "XDG_CONFIG_HOME=" + filepath.Join(e.root, ".config"),
+		"CONTAINERS_CONF_OVERRIDE=" + e.podmanConf()} {
 		args = append(args, "--setenv="+kv)
 	}
 	return append(args, "--", "podman", "unshare", "sleep", "infinity")

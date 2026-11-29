@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -153,7 +155,11 @@ func checkConfig(in DoctorInput) []Finding {
 		return []Finding{{Check: "config", Status: Fail, What: "not set up yet: no config at " + in.ConfigPath, Fix: "sudo tentmaker setup"}}
 	}
 	if in.ConfigErr != nil {
-		return []Finding{{Check: "config", Status: Fail, What: in.ConfigErr.Error(), Fix: "fix " + in.ConfigPath + " or rerun `sudo tentmaker setup`"}}
+		fix := "fix " + in.ConfigPath + " or rerun `sudo tentmaker setup`"
+		if errors.Is(in.ConfigErr, os.ErrPermission) || strings.Contains(strings.ToLower(in.ConfigErr.Error()), "permission denied") {
+			fix = "run `sudo tentmaker doctor`"
+		}
+		return []Finding{{Check: "config", Status: Fail, What: in.ConfigErr.Error(), Fix: fix}}
 	}
 	var out []Finding
 	for _, p := range in.Config.Validate() {

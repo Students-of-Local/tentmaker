@@ -62,6 +62,7 @@ func TestResetStartsPodmanNamespaceFirst(t *testing.T) {
 	}
 	rt := v.e.runtimeDir(testUID)
 	for _, p := range []string{
+		"TemporaryFileSystem=/run/systemd:mode=0755",
 		"BindReadOnlyPaths=" + v.e.jobResolvConf() + ":/etc/resolv.conf",
 		"InaccessiblePaths=-" + filepath.Join(rt, "bus"),
 		"InaccessiblePaths=-" + filepath.Join(rt, "systemd"),

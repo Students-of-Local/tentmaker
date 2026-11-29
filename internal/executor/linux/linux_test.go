@@ -456,6 +456,7 @@ func TestStartRunner(t *testing.T) {
 		"-p", "TasksMax=4096", "-p", "Nice=10", "-p", "IOSchedulingClass=idle", "-p", "RuntimeMaxSec=5400",
 		"-p", "TimeoutStopSec=30", "-p", "NoNewPrivileges=yes", "-p", "PrivateTmp=yes",
 		"-p", "NetworkNamespacePath=" + filepath.Join(v.dir, "proc", "4242", "ns", "net"),
+		"-p", "TemporaryFileSystem=/run/systemd:mode=0755",
 		"-p", "BindReadOnlyPaths=" + filepath.Join(v.dir, "state", "linux-private", "resolv.conf") + ":/etc/resolv.conf",
 		"-p", "InaccessiblePaths=-" + rt + "/bus", "-p", "InaccessiblePaths=-" + rt + "/systemd",
 		"-p", "InaccessiblePaths=-/run/tailscale", "-p", "InaccessiblePaths=-/var/run/tailscale", "-p", "InaccessiblePaths=-/var/lib/tailscale",
