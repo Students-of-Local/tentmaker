@@ -92,9 +92,10 @@ host `tentmaker-runner` (which owns `/__w` under `umask 077`).
   ```bash
   id -u 1000 >/dev/null 2>&1 || useradd -M -u 1000 -d /tmp/ci-home -s /bin/bash ci
   chmod a+rx /__w "$(dirname "$GITHUB_WORKSPACE")"
-  chmod -R a+rX "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
-  mkdir -p /tmp/ci-home && printf '[safe]\n\tdirectory = *\n' > /tmp/ci-home/.gitconfig
-  chown -R 1000:1000 /tmp/ci-home
+  chmod -R a+rX "$RUNNER_TEMP"
+  chown -R 1000:1000 "$GITHUB_WORKSPACE"
+  trap 'chown -R 0:0 "$GITHUB_WORKSPACE" 2>/dev/null || true' EXIT
+  mkdir -p /tmp/ci-home && chown -R 1000:1000 /tmp/ci-home
   HOME=/tmp/ci-home USER=ci LOGNAME=ci setpriv --reuid=1000 --regid=1000 --clear-groups <test cmd>
   ```
 
