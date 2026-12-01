@@ -138,6 +138,8 @@ var (
 	_ core.CheapPoller = (*Client)(nil)
 	_ core.PollPacer   = (*Client)(nil)
 	_ core.APICounter  = (*Client)(nil)
+
+	_ core.RunnerRemover = (*Client)(nil)
 )
 
 // New returns a Client.

@@ -130,6 +130,18 @@ type Forge interface {
 	CancelRun(ctx context.Context, repo string, runID int64) error
 }
 
+// RunnerRemover is a forge that can prove a runner took no job when it
+// deletes it. RemoveIdleRunner reports removed true only when, in this one
+// call, the forge showed the runner registered, online and not busy, and
+// the delete removed it. A runner that is gone (it may have run a job and
+// deregistered), offline or busy gives false, and then nothing is deleted
+// unless the delete itself failed partway. The broker clears a runner as
+// unused only on true (WorkResponse.Cleared); other forges never clear one
+// that way.
+type RunnerRemover interface {
+	RemoveIdleRunner(ctx context.Context, repo string, runnerID int64) (removed bool, err error)
+}
+
 // CheapPoller is a forge whose unchanged polls cost no rate limit (GitHub
 // answers a conditional GET with 304, which its primary limit doesn't
 // count). The broker polls such a forge's repos at a short fixed interval

@@ -504,6 +504,32 @@ func (c *Client) DeleteRunner(ctx context.Context, repo string, runnerID int64) 
 	return err
 }
 
+// RemoveIdleRunner implements core.RunnerRemover: it reads the runner
+// fresh (no ETag) and deletes it only while it is online and not busy.
+// Only GitHub's 204 counts as removed: a 404 may be a runner that ran a
+// job and deregistered.
+func (c *Client) RemoveIdleRunner(ctx context.Context, repo string, runnerID int64) (bool, error) {
+	rp, err := repoPath(repo)
+	if err != nil {
+		return false, err
+	}
+	p := fmt.Sprintf("%s/actions/runners/%d", rp, runnerID)
+	var r struct {
+		Status string `json:"status"`
+		Busy   bool   `json:"busy"`
+	}
+	err = c.getJSON(ctx, p, false, &r)
+	if statusOf(err) == http.StatusNotFound {
+		return false, nil
+	}
+	if err != nil || r.Status != "online" || r.Busy {
+		return false, err
+	}
+	res, err := c.send(ctx, http.MethodDelete, p, nil, http.StatusNoContent, http.StatusNotFound)
+	c.forgetExact(p)
+	return err == nil && res.status == http.StatusNoContent, err
+}
+
 // RerunFailed reruns the failed and cancelled jobs of a finished run
 // (core.Rerunner). GitHub answers 201; a run still in progress is a 403
 // with its reason.

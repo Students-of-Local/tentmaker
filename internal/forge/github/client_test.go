@@ -491,6 +491,45 @@ func TestDeleteRunner(t *testing.T) {
 	}
 }
 
+// RemoveIdleRunner reports removed only for an online, idle runner that
+// the DELETE removed (204), and sends no DELETE for a busy, offline or
+// missing one.
+func TestRemoveIdleRunner(t *testing.T) {
+	const uri = "/repos/acme/app/actions/runners/5"
+	for _, tc := range []struct {
+		name    string
+		get     int
+		status  string
+		busy    bool
+		del     int
+		removed bool
+		deletes int
+		err     bool
+	}{
+		{"online and idle", 200, "online", false, 204, true, 1, false},
+		{"gone by the delete", 200, "online", false, 404, false, 1, false},
+		{"turned busy by the delete", 200, "online", false, 422, false, 1, true},
+		{"busy", 200, "online", true, 204, false, 0, false},
+		{"offline", 200, "offline", false, 204, false, 0, false},
+		{"missing", 404, "", false, 204, false, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.get == 200 {
+				h.f.json("GET", uri, 200, map[string]any{"id": 5, "status": tc.status, "busy": tc.busy})
+			}
+			h.f.on("DELETE", uri, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.del) })
+			removed, err := h.c.RemoveIdleRunner(context.Background(), "acme/app", 5)
+			if removed != tc.removed || (err != nil) != tc.err {
+				t.Fatalf("removed %v err %v, want %v err %v", removed, err, tc.removed, tc.err)
+			}
+			if n := h.f.count("DELETE", uri); n != tc.deletes {
+				t.Fatalf("%d DELETEs, want %d", n, tc.deletes)
+			}
+		})
+	}
+}
+
 func TestCheckRepo(t *testing.T) {
 	h := newHarness(t)
 	h.f.json("GET", "/repos/acme/app", 200, map[string]any{"private": false, "visibility": "public", "default_branch": "main", "permissions": map[string]any{"admin": true}})
