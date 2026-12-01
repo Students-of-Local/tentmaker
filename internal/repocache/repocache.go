@@ -92,6 +92,8 @@ type Store struct {
 	mu sync.Mutex
 	// copying counts the copies being taken of each key.
 	copying map[string]int
+	// reserved is the bytes the copies being taken will need.
+	reserved int64
 }
 
 type entry struct {
@@ -738,9 +740,10 @@ func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gi
 		if s.copying[k]--; s.copying[k] <= 0 {
 			delete(s.copying, k)
 		}
+		s.reserved -= need
 		s.mu.Unlock()
 	}()
-	if err := s.copyInto(ctx, shared, dst, need, uid, gid); err != nil {
+	if err := s.copyInto(ctx, shared, dst, uid, gid); err != nil {
 		_ = os.Remove(keyFile(dst))
 		_ = os.RemoveAll(dst)
 		return "", fmt.Errorf("repo cache: %w", err)
@@ -753,8 +756,9 @@ func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gi
 	return dst, nil
 }
 
-// startCopyLocked checks the folders a copy goes through, marks the repo
-// used, counts the copy and returns the bytes it needs.
+// startCopyLocked checks the folders a copy goes through and that the copy
+// leaves MinFree free after the copies already being taken, marks the repo
+// used, counts the copy, reserves the bytes it needs and returns them.
 func (s *Store) startCopyLocked(c core.CacheRepo, k, shared string) (int64, error) {
 	if err := s.ensureRoot(); err != nil {
 		return 0, err
@@ -769,6 +773,20 @@ func (s *Store) startCopyLocked(c core.CacheRepo, k, shared string) (int64, erro
 	}
 	idx := s.load()
 	e := idx.Repos[k]
+	var need int64
+	if e != nil {
+		need = e.Bytes
+	}
+	if need == 0 {
+		need = usage(shared)
+	}
+	free, err := s.o.FreeDisk(s.o.Root)
+	if err != nil {
+		return 0, fmt.Errorf("measure free disk: %w", err)
+	}
+	if free-need-s.reserved < s.o.MinFree {
+		return 0, fmt.Errorf("%w: %d bytes free, %d held for copies under way, the copy needs %d and %d must stay free", ErrNoRoom, free, s.reserved, need, s.o.MinFree)
+	}
 	if e == nil {
 		e = &entry{}
 		idx.Repos[k] = e
@@ -778,20 +796,11 @@ func (s *Store) startCopyLocked(c core.CacheRepo, k, shared string) (int64, erro
 		return 0, err
 	}
 	s.copying[k]++
-	return e.Bytes, nil
+	s.reserved += need
+	return need, nil
 }
 
-func (s *Store) copyInto(ctx context.Context, shared, dst string, need int64, uid, gid int) error {
-	if need == 0 {
-		need = usage(shared)
-	}
-	free, err := s.o.FreeDisk(s.o.Root)
-	if err != nil {
-		return fmt.Errorf("measure free disk: %w", err)
-	}
-	if free-need < s.o.MinFree {
-		return fmt.Errorf("%w: %d bytes free, the copy needs %d and %d must stay free", ErrNoRoom, free, need, s.o.MinFree)
-	}
+func (s *Store) copyInto(ctx context.Context, shared, dst string, uid, gid int) error {
 	// A leftover with this name is from an earlier job; it goes.
 	if err := os.Remove(keyFile(dst)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

@@ -433,3 +433,42 @@ func TestFailedCopyClearsEarlierCopy(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrentCopiesShareMinFree(t *testing.T) {
+	s, _ := copyStore(t, 1<<30, nil)
+	s.o.MinFree = 2 << 20
+	s.o.FreeDisk = func(string) (int64, error) { return 5 << 20, nil }
+	c := repo("acme/app")
+	shared, err := s.Prepare(c, os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill(t, shared, 2<<20)
+	started, release := make(chan struct{}), make(chan struct{})
+	s.o.CopyTree = func(ctx context.Context, srcs []string, dst string) error {
+		close(started)
+		<-release
+		return copyTree(ctx, srcs, dst)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := s.Copy(context.Background(), c, "runner-a", os.Getuid(), os.Getgid())
+		done <- err
+	}()
+	<-started
+	// 5 MiB free, 2 MiB held for runner-a, 2 MiB more would leave 1 MiB.
+	if _, err := s.Copy(context.Background(), c, "runner-b", os.Getuid(), os.Getgid()); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("second copy during the first: %v, want ErrNoRoom", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if s.reserved != 0 {
+		t.Fatalf("reserved %d after every copy returned", s.reserved)
+	}
+	s.o.CopyTree = copyTree
+	if _, err := s.Copy(context.Background(), c, "runner-b", os.Getuid(), os.Getgid()); err != nil {
+		t.Fatalf("copy after the first finished: %v", err)
+	}
+}
