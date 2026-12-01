@@ -169,6 +169,8 @@ type Executor struct {
 	patchFor       string // the template the result is for
 	patchOK        bool
 	patchedDLLPath string
+	// copyFn copies a repo cache for a copy job (copyNoFollow; tests swap it).
+	copyFn func(ctx context.Context, srcs []string, dst string) error
 }
 
 // New returns the executor. It touches nothing until a method is called.
@@ -204,6 +206,20 @@ func New(o Options) *Executor {
 	free := o.FreeDisk
 	if free == nil {
 		free = func(p string) (int64, error) { return guards.NewHostProbe(p).FreeDisk(context.Background(), p) }
+	}
+	// A copy stops once it would leave less than MinFreeDisk free: the
+	// source can grow while it is copied, past what Copy checked.
+	e.copyFn = func(ctx context.Context, srcs []string, dst string) error {
+		return copyNoFollow(ctx, srcs, dst, func() error {
+			n, err := free(cacheRoot)
+			if err != nil {
+				return fmt.Errorf("measure free disk: %w", err)
+			}
+			if n < o.MinFreeDisk {
+				return fmt.Errorf("%w: %d bytes free, %d must stay free", repocache.ErrNoRoom, n, o.MinFreeDisk)
+			}
+			return nil
+		})
 	}
 	e.cache = repocache.New(repocache.Options{
 		Root:     cacheRoot,

@@ -316,16 +316,17 @@ func (e *Executor) SettleCopy(ctx context.Context, name string, repo core.CacheR
 	return errors.Join(perr, e.cache.DropCopy(name))
 }
 
-// copyTree copies srcs into the folder dst for repocache.Copy. cp -a keeps
-// owners, modes and links and never follows a symlink it is given; a
-// reflink makes the copy nearly free where the file system has them.
+// copyTree copies srcs into the folder dst for repocache.Copy, as root,
+// over a folder the runner user can change while it runs (a job of the
+// repo, or a process a job left behind). It never runs cp: cp opens paths
+// below the folders it is given by name, so a folder swapped for a link
+// mid-copy would let root copy any file into the job's copy. copyNoFollow
+// fails instead, and the job runs cold. A reflink makes the copy nearly
+// free where the file system has them.
 func (e *Executor) copyTree(ctx context.Context, srcs []string, dst string) error {
-	args := append(append([]string{"-a", "--reflink=auto", "--"}, srcs...), dst)
-	res, err := e.h.Run(ctx, Cmd{Path: "cp", Args: args, Timeout: 30 * time.Minute})
-	if err != nil {
-		return fmt.Errorf("cp: %v: %s", err, trunc(strings.TrimSpace(res.Stderr), 300))
-	}
-	return nil
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	return e.copyFn(ctx, srcs, dst)
 }
 
 // cacheEnv points the tools a job runs at its repo cache. The runner's tool

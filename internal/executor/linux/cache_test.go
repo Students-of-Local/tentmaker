@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -346,38 +345,53 @@ func TestSlotAffinityByJobName(t *testing.T) {
 }
 
 // withCopies rebuilds v's executor with free bytes free on its disk and
-// minFree to keep. Its cp copies each source folder into the last argument;
-// with *fail set, or flags other than cp -a's, it leaves part of a copy and
-// fails, and *hold, when set, runs first.
+// minFree to keep. Its copies are the real copyNoFollow; with *fail set one
+// leaves part of a copy and fails, and *hold, when set, runs first.
 func withCopies(t *testing.T, v *env, free, minFree int64) (fail *bool, hold *func()) {
 	fail, hold = new(bool), new(func())
 	v.o.FreeDisk = func(string) (int64, error) { return free, nil }
 	v.o.MinFreeDisk = minFree
 	v.e = New(v.o)
-	prev := v.f.respond
-	v.f.respond = func(c Cmd) (Result, error) {
-		if c.Path != "cp" {
-			if prev != nil {
-				return prev(c)
-			}
-			return Result{}, nil
-		}
+	real := v.e.copyFn
+	v.e.copyFn = func(ctx context.Context, srcs []string, dst string) error {
 		if *hold != nil {
 			(*hold)()
 		}
-		dst := c.Args[len(c.Args)-1]
-		if *fail || !slices.Equal(c.Args[:3], []string{"-a", "--reflink=auto", "--"}) {
+		if *fail {
 			os.WriteFile(filepath.Join(dst, "partial"), []byte("x"), 0o600)
-			return Result{Code: 1}, errors.New("exit status 1")
+			return errors.New("copy failed")
 		}
-		for _, src := range c.Args[3 : len(c.Args)-1] {
-			if err := os.CopyFS(filepath.Join(dst, filepath.Base(src)), os.DirFS(src)); err != nil {
-				return Result{Code: 1}, err
-			}
-		}
-		return Result{}, nil
+		return real(ctx, srcs, dst)
 	}
 	return fail, hold
+}
+
+// A copy that free disk drops under the floor part way through fails, and
+// the job runs cold.
+func TestCopyStopsAtTheDiskFloor(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	free := int64(1 << 40)
+	v.o.FreeDisk = func(string) (int64, error) { return free, nil }
+	v.o.MinFreeDisk = 1 << 30
+	v.e = New(v.o)
+	real := v.e.copyFn
+	v.e.copyFn = func(ctx context.Context, srcs []string, dst string) error {
+		free = 1 << 29 // the source grows once Copy has checked
+		return real(ctx, srcs, dst)
+	}
+	noClone(t)
+	old := copyChunk
+	copyChunk = 1
+	t.Cleanup(func() { copyChunk = old })
+	seedRepo(t, v, "acme/app")
+	must(t, v.e.Start(context.Background(), copySpec("job-copy", "acme/app")))
+	if b := unitBinds(findUnit(t, v.f, unitName("job-copy"))); len(b) != 0 || !strings.Contains(v.logs.String(), "without its repo cache") {
+		t.Fatalf("binds %q: want a cold job and a warning", b)
+	}
+	if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) {
+		t.Fatal("a copy stopped at the floor left something behind")
+	}
 }
 
 func copySpec(name, repo string) core.ExecSpec {
