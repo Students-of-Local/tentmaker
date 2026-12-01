@@ -395,6 +395,12 @@ one runs cold at `jobs/<name>` as before.
   container store is never deleted, and when either can't be read nothing is. `Reset` evicts
   again once the store is unbound.
 - A cache that can't be prepared leaves the job cold (a warning), never failed.
+- Copy mode (`ExecSpec.Cache.Copy`, `core.CacheCopier`): the job's slot record says `copy`, and
+  `Start` copies the repo's folder, all but its Actions cache, to `repos/.copies/<name>/`
+  (`cp -a --reflink=auto`) and binds that instead. The copy must leave `guards.min_free_disk`
+  free; a refused or failed copy runs the job cold. A copy job gets no container store and
+  doesn't hold its repo in use. `Clean` leaves the copy; `SettleCopy` promotes it or drops it
+  (a promotion the store refuses drops it too), and `Reset` drops every copy.
 - Who gets one: see `WorkOffer.Cache` under Dispatch. The cache is per repo, not per branch: any
   job of the repo may write what a later job of it reads.
 - One repo per device while a cache is held: every job runs as one user, so a job beside a cached

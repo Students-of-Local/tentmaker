@@ -29,6 +29,7 @@ import (
 	"github.com/baney75/tentmaker/internal/config"
 	"github.com/baney75/tentmaker/internal/core"
 	"github.com/baney75/tentmaker/internal/executor/guestbin"
+	"github.com/baney75/tentmaker/internal/guards"
 	"github.com/baney75/tentmaker/internal/repocache"
 )
 
@@ -129,6 +130,12 @@ type Options struct {
 	// CacheMax caps the repo caches under <CacheDir>/repos (config
 	// cache_max); 0 means repocache.DefaultMax, below 0 turns them off.
 	CacheMax int64
+	// MinFreeDisk is how many bytes a copy of a repo's cache must leave
+	// free on its disk (guards.min_free_disk).
+	MinFreeDisk int64
+	// FreeDisk returns the bytes free on path's file system; nil reads
+	// statfs (tests).
+	FreeDisk func(path string) (int64, error)
 	// Phase, when set, is called as Install starts each of its phases
 	// (setup times them). It must not block.
 	Phase func(name string)
@@ -194,12 +201,19 @@ func New(o Options) *Executor {
 	if o.CacheDir != "" {
 		cacheRoot = filepath.Join(o.CacheDir, "repos")
 	}
+	free := o.FreeDisk
+	if free == nil {
+		free = func(p string) (int64, error) { return guards.NewHostProbe(p).FreeDisk(context.Background(), p) }
+	}
 	e.cache = repocache.New(repocache.Options{
-		Root:  cacheRoot,
-		Max:   o.CacheMax,
-		Chown: e.h.Lchown,
-		InUse: e.cacheInUse,
-		Owner: -1,
+		Root:     cacheRoot,
+		Max:      o.CacheMax,
+		Chown:    e.h.Lchown,
+		InUse:    e.cacheInUse,
+		Owner:    -1,
+		CopyTree: e.copyTree,
+		FreeDisk: free,
+		MinFree:  o.MinFreeDisk,
 	})
 	return e
 }
@@ -356,7 +370,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 	if _, err := os.Lstat(e.jobDir(spec.Name)); err == nil {
 		return fmt.Errorf("job %s already exists", spec.Name)
 	}
-	e.claimCache(spec, uid, gid)
+	e.claimCache(ctx, spec, uid, gid)
 	dir := e.jobDir(spec.Name)
 	undo := func() {
 		os.RemoveAll(dir)
@@ -397,16 +411,17 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 		undo()
 		return fmt.Errorf("start unit %s: %s", unitName(spec.Name), redact(err.Error(), spec.Grant.Secret))
 	}
-	_, cached, _ := e.slotOf(spec.Name)
+	rec, cached, _ := e.slotOf(spec.Name)
 	e.log.Info("job started", "executor", Name, "name", spec.Name, "kind", kind,
-		"memory", spec.Limits.MemoryBytes, "cpus", spec.Limits.CPUs, "cache", cached, "dir", dir)
+		"memory", spec.Limits.MemoryBytes, "cpus", spec.Limits.CPUs, "cache", cached, "cache_copy", cached && rec.Copy, "dir", dir)
 	return nil
 }
 
-// claimCache gives a job with a named repo its slot and that repo's cache.
-// Any failure leaves the job cold (no slot, no cache) rather than failing
-// it: the cache only makes jobs faster.
-func (e *Executor) claimCache(spec core.ExecSpec, uid, gid int) {
+// claimCache gives a job with a named repo its slot and that repo's cache,
+// or with Cache.Copy a private copy of it. Any failure leaves the job cold
+// (no slot, no cache) rather than failing it: the cache only makes jobs
+// faster.
+func (e *Executor) claimCache(ctx context.Context, spec core.ExecSpec, uid, gid int) {
 	if spec.Cache.IsZero() || !e.cache.Enabled() {
 		return
 	}
@@ -420,21 +435,39 @@ func (e *Executor) claimCache(spec core.ExecSpec, uid, gid int) {
 		return
 	}
 	warm := e.cache.Warm(spec.Cache)
-	if _, err := e.cache.Prepare(spec.Cache, uid, gid); err != nil {
+	t0 := time.Now()
+	var err error
+	if spec.Cache.Copy {
+		_, err = e.cache.Copy(ctx, spec.Cache, spec.Name, uid, gid)
+	} else {
+		_, err = e.cache.Prepare(spec.Cache, uid, gid)
+	}
+	if err != nil {
 		e.dropSlot(spec.Name)
 		e.log.Warn("job runs without its repo cache", "name", spec.Name, "repo", spec.Cache.Repo, "error", err)
 		return
+	}
+	if spec.Cache.Copy {
+		e.log.Info("repo cache copied", "name", spec.Name, "repo", spec.Cache.Repo, "took", time.Since(t0).Round(time.Millisecond).String())
 	}
 	if warm {
 		e.markSlot(spec.Name, func(r *slotRec) { r.Warm = true })
 	}
 }
 
-// cacheSource is the host folder of a job's repo cache, or "" for none.
+// cacheSource is the host folder of a job's repo cache (its copy for a
+// copy job), or "" for none.
 func (e *Executor) cacheSource(name string) string {
 	r, ok, err := e.slotOf(name)
 	if err != nil || !ok {
 		return ""
+	}
+	if r.Copy {
+		p, err := e.cache.CopyPath(name)
+		if err != nil {
+			return ""
+		}
+		return p
 	}
 	p, err := e.cache.Path(core.CacheRepo{Forge: r.Forge, Repo: r.Repo})
 	if err != nil {
@@ -911,6 +944,7 @@ func (e *Executor) Clean(ctx context.Context, name string) error {
 		return err
 	}
 	e.dropGate(name)
+	// A copy job's copy stays: SettleCopy or Reset removes it.
 	if cached {
 		e.dropSlot(name)
 		evicted, err := e.cache.Done(core.CacheRepo{Forge: rec.Forge, Repo: rec.Repo})
@@ -1102,8 +1136,12 @@ func (e *Executor) Reset(ctx context.Context) error {
 			os.Remove(filepath.Join(e.sandboxesDir(), ent.Name()))
 		}
 	}
-	// The job folders are gone, so are their slots. The caches stay.
+	// The job folders are gone, so are their slots. The caches stay; the
+	// copies go, even ones no record names (a lost state.json).
 	if err := os.RemoveAll(e.slotsDir()); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if err := e.cache.DropCopies(); err != nil {
 		problems = append(problems, err.Error())
 	}
 	if err := os.MkdirAll(e.slotsDir(), 0o700); err != nil {

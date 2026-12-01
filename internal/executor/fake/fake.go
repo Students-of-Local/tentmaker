@@ -65,8 +65,10 @@ type Executor struct {
 	poolErr   error
 	noPoolCap bool // CapsPoolCPU reports false, as macos-tart and windows-job
 
-	cachesRepos bool
-	actionsDir  string // "" means no Actions cache
+	cachesRepos  bool
+	copiesCaches bool
+	settled      map[string]bool // job name -> the last SettleCopy's promote
+	actionsDir   string          // "" means no Actions cache
 
 	logs  map[string][]byte
 	usage map[string]core.Usage
@@ -178,6 +180,43 @@ func (e *Executor) CachesRepos() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.cachesRepos
+}
+
+var _ core.CacheCopier = (*Executor)(nil)
+
+// SetCopiesCaches says whether the executor gives jobs private copies of
+// their repo's cache (default no).
+func (e *Executor) SetCopiesCaches(on bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.copiesCaches = on
+}
+
+// CopiesCaches implements core.CacheCopier.
+func (e *Executor) CopiesCaches() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.copiesCaches
+}
+
+// SettleCopy implements core.CacheCopier by recording promote for name.
+func (e *Executor) SettleCopy(_ context.Context, name string, _ core.CacheRepo, promote bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.settled == nil {
+		e.settled = map[string]bool{}
+	}
+	e.settled[name] = promote
+	return nil
+}
+
+// Settled reports what the last SettleCopy for name asked, and whether one
+// ran.
+func (e *Executor) Settled(name string) (promote bool, ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	promote, ok = e.settled[name]
+	return promote, ok
 }
 
 // New returns an executor called name with maxSlots (0 = no cap) that runs

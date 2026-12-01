@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/baney75/tentmaker/internal/config"
 	"github.com/baney75/tentmaker/internal/core"
@@ -52,6 +54,9 @@ type slotRec struct {
 	// claimed its cache, but the job started without it (other jobs used
 	// podman, or binding it failed).
 	StoreMiss bool `json:"store_miss,omitempty"`
+	// Copy: the job runs on a private copy of the repo's cache
+	// (repocache.Copy), never on the repo's own folder or container store.
+	Copy bool `json:"copy,omitempty"`
 }
 
 // markSlot changes job name's slot record with f. A job with no record is
@@ -200,7 +205,7 @@ func (e *Executor) claimSlot(name string, c core.CacheRepo) (slotRec, error) {
 	if pick == "" {
 		return slotRec{}, fmt.Errorf("no free job folder for %s", c.Repo)
 	}
-	r := slotRec{Slot: pick, Forge: c.Forge, Repo: c.Repo, Key: key}
+	r := slotRec{Slot: pick, Forge: c.Forge, Repo: c.Repo, Key: key, Copy: c.Copy}
 	data, _ := json.Marshal(r)
 	if err := config.WriteAtomic(e.slotPath(name), data, 0o600); err != nil {
 		return slotRec{}, err
@@ -245,7 +250,8 @@ func (e *Executor) saveAffinity(key string, aff map[string]string) {
 func (e *Executor) dropSlot(name string) { os.Remove(e.slotPath(name)) }
 
 // cacheInUse names the repos with a job on the host: every slot record,
-// running or not yet cleaned. repocache calls it before it evicts.
+// running or not yet cleaned, but a copy job's (it never mounts the repo's
+// folder). repocache calls it before it evicts or promotes.
 func (e *Executor) cacheInUse() (map[string]bool, error) {
 	held, err := e.slots()
 	if err != nil {
@@ -253,7 +259,9 @@ func (e *Executor) cacheInUse() (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for _, r := range held {
-		out[r.Key] = true
+		if !r.Copy {
+			out[r.Key] = true
+		}
 	}
 	// A bound container store is mounted in podman's namespaces.
 	b, bound, err := e.boundStore()
@@ -268,6 +276,57 @@ func (e *Executor) cacheInUse() (map[string]bool, error) {
 
 // CachesRepos implements core.RepoCacher.
 func (e *Executor) CachesRepos() bool { return e.cache.Enabled() }
+
+var _ core.CacheCopier = (*Executor)(nil)
+
+// CopiesCaches implements core.CacheCopier.
+func (e *Executor) CopiesCaches() bool { return e.cache.Enabled() }
+
+// SettleCopy implements core.CacheCopier. A promotion the store refuses
+// because the repo is busy (another copy being taken, a job on the repo's
+// own folder) or the copy is not the repo's discards the copy, and is not
+// an error: the repo's folder stays as it was. The copy is gone afterwards
+// whatever happened.
+func (e *Executor) SettleCopy(ctx context.Context, name string, repo core.CacheRepo, promote bool) error {
+	cp, err := e.cache.CopyPath(name)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(cp); errors.Is(err, fs.ErrNotExist) {
+		return e.cache.DropCopy(name) // the job ran cold, or was settled: drop a stray record
+	}
+	var perr error
+	if promote {
+		perr = e.cache.Promote(repo, name)
+		switch {
+		case perr == nil:
+			e.log.Info("repo cache copy promoted", "name", name, "repo", repo.Repo)
+			if evicted, err := e.cache.Done(repo); err != nil {
+				e.log.Warn("repo cache eviction", "error", err)
+			} else if len(evicted) > 0 {
+				e.log.Info("repo caches evicted", "repos", strings.Join(evicted, " "))
+			}
+		case errors.Is(perr, repocache.ErrRepoBusy), errors.Is(perr, repocache.ErrCopyBusy), errors.Is(perr, repocache.ErrCopyMismatch):
+			e.log.Info("repo cache copy discarded", "name", name, "repo", repo.Repo, "why", perr.Error())
+			perr = nil
+		}
+	} else {
+		e.log.Info("repo cache copy discarded", "name", name, "repo", repo.Repo)
+	}
+	return errors.Join(perr, e.cache.DropCopy(name))
+}
+
+// copyTree copies srcs into the folder dst for repocache.Copy. cp -a keeps
+// owners, modes and links and never follows a symlink it is given; a
+// reflink makes the copy nearly free where the file system has them.
+func (e *Executor) copyTree(ctx context.Context, srcs []string, dst string) error {
+	args := append(append([]string{"-a", "--reflink=auto", "--"}, srcs...), dst)
+	res, err := e.h.Run(ctx, Cmd{Path: "cp", Args: args, Timeout: 30 * time.Minute})
+	if err != nil {
+		return fmt.Errorf("cp: %v: %s", err, trunc(strings.TrimSpace(res.Stderr), 300))
+	}
+	return nil
+}
 
 // cacheEnv points the tools a job runs at its repo cache. The runner's tool
 // cache stays in the slot folder (jobEnv): the runner binds it into job
