@@ -160,20 +160,27 @@ func TestWorkerNoCopyOnALentDevice(t *testing.T) {
 	}
 }
 
-// Every copy job's copy is discarded when it ends, whether it exits, fails
-// with its sandbox kept (the copy goes first), or is stopped because a fork
-// job took its runner. A direct job has no copy to settle. Test 4's discard
-// path.
-func TestForkOnCopyRunnerDiscards(t *testing.T) {
+// A copy job's copy is settled as the job ends: promoted when the broker
+// vouched for the job and nothing else ran beside it, a failed job's too,
+// before its sandbox is kept; discarded when the job was stopped, or when
+// its sandbox is kept before the verdict. A direct job has no copy. Test
+// cases 2 to 6 of the copy spec, and 14's restart mid-job.
+func TestCopySettledWhenItsJobEnds(t *testing.T) {
+	stopped := "the job was stopped: stopped by the broker"
 	for _, tc := range []struct {
-		name, repo, why     string // why: the discard's, "" for none
-		keep, fork, restart bool
+		name, repo, why          string // why: the discard's, "" for a promotion, "-" for no copy
+		catch                    string // fork, unidentified or evict: the job is stopped
+		pr, keep, early, restart bool   // early: it ends before the broker saw its job
 	}{
-		{"exits", repoPub, "copies are not promoted yet", false, false, false},
-		{"exits after a daemon restart", repoPub, "copies are not promoted yet", false, false, true},
-		{"fails, sandbox kept", repoPub, "copies are not promoted yet", true, false, false},
-		{"fork caught", repoPub, "the job was stopped: stopped by the broker", false, true, false},
-		{"direct job", repoApp, "", false, false, false},
+		{name: "exits", repo: repoPub},
+		{name: "same-repo pull request", repo: repoPub, pr: true},
+		{name: "exits after a daemon restart", repo: repoPub, restart: true},
+		{name: "fails, sandbox kept", repo: repoPub, keep: true},
+		{name: "fails before its verdict, sandbox kept", repo: repoPub, keep: true, early: true, why: "its sandbox was kept for debugging"},
+		{name: "fork caught", repo: repoPub, catch: "fork", why: stopped},
+		{name: "unidentified", repo: repoPub, catch: "unidentified", why: stopped},
+		{name: "evicted", repo: repoPub, catch: "evict", why: "the job was stopped: evicted: test"},
+		{name: "direct job", repo: repoApp, why: "-"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := pubRepo()
@@ -184,43 +191,55 @@ func TestForkOnCopyRunnerDiscards(t *testing.T) {
 			r.forge.SetRepo(core.RepoInfo{Repo: repoPub, DefaultBranch: "main", Public: true, ForkPolicy: "approve_all"})
 			r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", ForkPolicy: "off"})
 			wr := copyWorker(r, nil)
-			j := r.addJob(tc.repo)
+			j := r.addJob(tc.repo, func(j *core.Job) {
+				if tc.pr {
+					j.Event = core.EventPullRequest
+				}
+			})
 			r.tick()
 			names := started(wr.ex)
 			if len(names) != 1 {
 				t.Fatalf("starts %v", names)
 			}
 			name := names[0]
-			if tc.fork {
+			switch tc.catch {
+			case "fork":
 				j = r.addJob(tc.repo, func(j *core.Job) { j.FromFork, j.Event = true, core.EventPullRequest })
+			case "unidentified":
+				r.forge.HideJob(name, true)
 			}
 			if err := r.forge.Take(name, j.ID); err != nil {
 				t.Fatal(err)
 			}
-			r.run(2*time.Second, time.Second)
+			if !tc.early {
+				r.run(6*time.Second, time.Second)
+			}
 			if tc.restart {
 				wr.w = r.newWorker(wr)
 			}
-			if !tc.fork {
+			switch tc.catch {
+			case "evict":
+				wr.budget.set(core.Decision{Evict: true, Reasons: []string{"test"}})
+			case "":
 				if tc.keep {
 					wr.ex.SetLog(name, []byte(failedDiag))
 				}
 				r.forge.Finish(name)
 				wr.ex.Exit(name)
 			}
-			r.run(10*time.Second, time.Second)
+			r.run(40*time.Second, time.Second)
 			promote, settled := wr.ex.Settled(name)
-			if settled != (tc.why != "") || promote {
+			if settled != (tc.why != "-") || promote != (tc.why == "") {
 				t.Fatalf("settled %v promote %v", settled, promote)
 			}
 			logs := r.logs.String()
-			if tc.why != "" && !strings.Contains(logs, `"cache copy discarded","worker":"alpha","component":"worker","runner":"`+name+`","repo":"`+tc.repo+`","why":"`+tc.why+`"`) {
-				t.Fatalf("no discard logged with why %q:\n%s", tc.why, logs)
+			if tc.why != "-" && !strings.Contains(logs, copyLog(name, tc.why)) {
+				t.Fatalf("no settle logged with why %q:\n%s", tc.why, logs)
 			}
 			if tc.keep {
-				d, k := strings.Index(logs, "cache copy discarded"), strings.Index(logs, "failed job's sandbox kept")
-				if !wr.ex.Kept(name) || k < 0 || d > k {
-					t.Fatalf("kept %v; discard at %d, keep at %d: the copy must go first", wr.ex.Kept(name), d, k)
+				d, k := strings.Index(logs, `"cache copy `), strings.Index(logs, "failed job's sandbox kept")
+				if !wr.ex.Kept(name) || k < 0 || (d > k) != tc.early {
+					t.Fatalf("kept %v; settled at %d, kept at %d: only a copy still waiting goes after the keep", wr.ex.Kept(name), d, k)
 				}
 			}
 		})
