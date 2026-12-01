@@ -1695,7 +1695,9 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		return
 	}
 	switch {
-	case st.Exists && !st.Busy:
+	case st.Exists && !st.Busy && !r.Busy:
+		// Never seen busy: it took no job. One seen busy whose job stayed
+		// unknown is judged below like a runner that is gone.
 		unused, err := deleteIdle(ctx, f, r)
 		if err != nil {
 			b.noteErr(r.Repo, "delete unused runner", err)

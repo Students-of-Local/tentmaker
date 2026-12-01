@@ -389,3 +389,51 @@ func TestOfferNeverHasBothCaches(t *testing.T) {
 		}
 	}
 }
+
+// A runner the broker saw busy on a job it never identified is not cleared
+// as unused when the forge later shows it registered and idle: its job
+// stays unknown, so the device is quarantined.
+func TestRunnerSeenBusyIsNotClearedAsUnused(t *testing.T) {
+	r := copyRig(t)
+	j := r.addJob(repoPub)
+	if err := r.broker.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	name := offerOf(t, r.work("alpha", 1, nil, nil, nil), j.ID).Grant.RunnerName
+	r.work("alpha", 0, nil, []string{name}, nil)
+	r.forge.SetOnline(name, true)
+	fork := r.addJob(repoPub, func(j *core.Job) { j.FromFork, j.Event = true, core.EventPullRequest })
+	if err := r.forge.Take(name, fork.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.forge.HideJob(name, true)
+	r.clk.Add(time.Second)
+	if err := r.broker.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	r.forge.Idle(name)
+	r.forge.SetJobStatus(repoPub, fork.ID, "completed")
+	r.work("alpha", 0, nil, nil, []string{name})
+	r.clk.Add(time.Second)
+	if err := r.broker.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	r.broker.mu.Lock()
+	rec := r.broker.grants[name]
+	unused := rec != nil && rec.Unused
+	r.broker.mu.Unlock()
+	if rec == nil || unused {
+		t.Fatalf("grant %+v right after the verdict, want it kept, not unused, until its job is known", rec)
+	}
+	var cleared []string
+	for i := 0; i < 8; i++ {
+		r.clk.Add(5 * time.Second)
+		if err := r.broker.Tick(bg); err != nil {
+			t.Fatal(err)
+		}
+		cleared = append(cleared, r.work("alpha", 0, nil, nil, nil).Cleared...)
+	}
+	if len(cleared) != 0 || !r.device("alpha").Quarantined {
+		t.Fatalf("cleared %v, quarantined %v; want none cleared and the device quarantined", cleared, r.device("alpha").Quarantined)
+	}
+}
