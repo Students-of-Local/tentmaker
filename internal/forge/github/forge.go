@@ -442,15 +442,39 @@ func (c *Client) JobByID(ctx context.Context, repo string, jobID int64) (core.Jo
 	return toJob(repo, run, j), nil
 }
 
-// RunningJobs lists every in-progress job of every in-progress run.
+// RunningJobs lists every in-progress job of every queued or in-progress run.
+// A run stays "queued" while any of its jobs waits for a runner, even when
+// other jobs of it already run: a hosted macOS job GitHub can't place keeps
+// the whole run queued, and its pool jobs must still be found.
 func (c *Client) RunningJobs(ctx context.Context, repo string) ([]core.Job, error) {
 	rp, err := repoPath(repo)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := c.listRuns(ctx, rp, "in_progress")
-	if err != nil {
-		return nil, err
+	statuses := []string{"in_progress", "queued"}
+	lists := make([][]apiRun, len(statuses))
+	errs := make([]error, len(statuses))
+	var wg sync.WaitGroup
+	for i, status := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lists[i], errs[i] = c.listRuns(ctx, rp, status)
+		}()
+	}
+	wg.Wait()
+	var runs []apiRun
+	seen := map[int64]bool{}
+	for i := range statuses {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		for _, run := range lists[i] {
+			if !seen[run.ID] {
+				seen[run.ID] = true
+				runs = append(runs, run)
+			}
+		}
 	}
 	var out []core.Job
 	now := c.now()
