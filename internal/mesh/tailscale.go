@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // TaggedLogin is the login name Tailscale reports for devices owned by ACL
@@ -73,9 +74,11 @@ type Tailscale interface {
 // short tail of standard error. Tests swap it for a fake.
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// ExecRunner runs a real process.
+// ExecRunner runs a real tailscale process, with TAILSCALE_BE_CLI=1 in its
+// environment (see tailscaleEnv).
 func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = tailscaleEnv(os.Environ())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &tailBuffer{max: 4096, buf: &stderr}
@@ -92,6 +95,22 @@ func ExecRunner(ctx context.Context, name string, args ...string) ([]byte, error
 		return stdout.Bytes(), err
 	}
 	return stdout.Bytes(), nil
+}
+
+// tailscaleEnv is base with TAILSCALE_BE_CLI=1. On macOS the CLI is the
+// Tailscale.app binary itself, and it decides between CLI and GUI from its
+// environment: started from a shell it acts as the CLI, but started by a
+// launchd daemon (no SHLVL) it tries to start the GUI and prints "The
+// Tailscale GUI failed to start: ..." to stdout with exit status 0.
+// TAILSCALE_BE_CLI=1 forces CLI mode; other builds of the CLI ignore it.
+func tailscaleEnv(base []string) []string {
+	out := make([]string, 0, len(base)+1)
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "TAILSCALE_BE_CLI=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "TAILSCALE_BE_CLI=1")
 }
 
 // tailBuffer keeps the last max bytes written to it.
@@ -249,7 +268,7 @@ type userJSON struct {
 func ParseStatus(b []byte) (self Peer, peers []Peer, err error) {
 	var st statusJSON
 	if err := json.Unmarshal(b, &st); err != nil {
-		return Peer{}, nil, fmt.Errorf("tailscale status: %w", err)
+		return Peer{}, nil, notJSON("tailscale status", b, err)
 	}
 	if st.BackendState != "Running" {
 		state := st.BackendState
@@ -320,7 +339,7 @@ type whoisJSON struct {
 func ParseWhoIs(b []byte) (Identity, error) {
 	var w whoisJSON
 	if err := json.Unmarshal(b, &w); err != nil {
-		return Identity{}, fmt.Errorf("tailscale whois: %w", err)
+		return Identity{}, notJSON("tailscale whois", b, err)
 	}
 	if w.Node == nil || w.UserProfile == nil {
 		return Identity{}, errors.New("tailscale whois: no node or user in the answer")
@@ -341,6 +360,33 @@ func ParseWhoIs(b []byte) (Identity, error) {
 		return Identity{}, errors.New("tailscale whois: no user in the answer")
 	}
 	return id, nil
+}
+
+// notJSONMax caps how much of a non-JSON answer an error quotes.
+const notJSONMax = 200
+
+// notJSON is the error for output cmd's JSON decoder refused. Output that
+// isn't JSON at all is quoted (its first line, capped), so a message the CLI
+// printed instead of JSON shows up in status and doctor as it was printed.
+func notJSON(cmd string, b []byte, err error) error {
+	t := bytes.TrimSpace(b)
+	if len(t) == 0 {
+		return fmt.Errorf("%s printed nothing", cmd)
+	}
+	if t[0] == '{' || t[0] == '[' {
+		return fmt.Errorf("%s: %w", cmd, err)
+	}
+	line, _, _ := bytes.Cut(t, []byte("\n"))
+	line = bytes.TrimSpace(line)
+	more := ""
+	if len(line) > notJSONMax {
+		n := notJSONMax
+		for n > 0 && !utf8.RuneStart(line[n]) {
+			n--
+		}
+		line, more = line[:n], "..."
+	}
+	return fmt.Errorf("%s printed this instead of JSON: %q%s", cmd, line, more)
 }
 
 // parseAddrs reads IPs or prefixes ("100.64.0.1/32") and drops junk.
