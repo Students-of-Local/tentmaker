@@ -19,9 +19,15 @@
 // The total is capped. After a job, the store measures that repo's folders
 // and deletes whole repos, least recently used first, until the total fits;
 // a repo with a job on the host is never deleted.
+//
+// A job the daemon can't trust yet gets a private copy instead, at
+// <root>/.copies/<runner>/. The copy is promoted (swapped in for the repo's
+// folder) once the job is verified, or dropped. Copies are transient: they
+// never count toward the cap and are never evicted.
 package repocache
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -49,6 +55,10 @@ const indexName = "index.json"
 // container store. It never matches keyRe.
 const containersName = ".containers"
 
+// copiesName is the root-owned folder in Root that holds the private
+// copies jobs run on. It never matches keyRe.
+const copiesName = ".copies"
+
 var keyRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Options configure a Store.
@@ -66,12 +76,24 @@ type Options struct {
 	// Owner is the uid that must own Root (the daemon's: root). Tests set
 	// their own; -1 means os.Geteuid().
 	Owner int
+	// CopyTree copies each of srcs into the folder dst (cp -a in
+	// production). Without it Copy fails.
+	CopyTree func(ctx context.Context, srcs []string, dst string) error
+	// FreeDisk returns the free bytes on path's file system. Without it
+	// Copy fails.
+	FreeDisk func(path string) (int64, error)
+	// MinFree is how many bytes must stay free after a copy.
+	MinFree int64
 }
 
 // Store is one device's repo caches.
 type Store struct {
 	o  Options
 	mu sync.Mutex
+	// copying counts the copies being taken of each key.
+	copying map[string]int
+	// reserved is the bytes the copies being taken will need.
+	reserved int64
 }
 
 type entry struct {
@@ -99,7 +121,7 @@ func New(o Options) *Store {
 	if o.InUse == nil {
 		o.InUse = func() (map[string]bool, error) { return nil, errors.New("no in-use source") }
 	}
-	return &Store{o: o}
+	return &Store{o: o, copying: map[string]int{}}
 }
 
 // Enabled reports whether the store keeps caches at all.
@@ -296,7 +318,7 @@ func (s *Store) evictLocked(idx *index) ([]string, error) {
 				break
 			}
 			dir := s.containersKeyDir(k)
-			if _, err := os.Lstat(dir); inUse[k] || err != nil {
+			if _, err := os.Lstat(dir); inUse[k] || s.copying[k] > 0 || err != nil {
 				continue
 			}
 			n := usage(dir)
@@ -320,7 +342,7 @@ func (s *Store) evictLocked(idx *index) ([]string, error) {
 			if total <= s.o.Max {
 				break
 			}
-			if inUse[k] || idx.Repos[k] == nil {
+			if inUse[k] || s.copying[k] > 0 || idx.Repos[k] == nil {
 				continue
 			}
 			e := idx.Repos[k]
@@ -650,6 +672,345 @@ func (s *Store) ensureOwnDir(dir string) error {
 	}
 	if fi.Mode().Perm() != 0o700 {
 		return os.Chmod(dir, 0o700)
+	}
+	return nil
+}
+
+// ErrCopyBusy means another copy of the repo is being taken, so a promotion
+// now could swap the folder out from under it.
+var ErrCopyBusy = errors.New("another copy of the repo is being taken")
+
+// ErrRepoBusy means a job on the host has the repo's folder mounted, so a
+// promotion now would delete the folder under it.
+var ErrRepoBusy = errors.New("a job on the host is using the repo's folder")
+
+// ErrCopyMismatch means runner name's copy was not taken from this repo, or
+// its record is gone.
+var ErrCopyMismatch = errors.New("the copy was not taken from this repo")
+
+// keyFile records which repo a copy was taken from. It sits beside the copy
+// in the root-owned .copies, out of the job's reach.
+func keyFile(cp string) string { return cp + ".key" }
+
+// ErrNoRoom means a copy would leave less than MinFree bytes free.
+var ErrNoRoom = errors.New("not enough free disk for a copy of the repo cache")
+
+// CopyPath is where runner name's copy lives on the host. It makes nothing.
+func (s *Store) CopyPath(name string) (string, error) {
+	if !core.NamePattern.MatchString(name) {
+		return "", fmt.Errorf("bad runner name %q", trunc(name, 60))
+	}
+	return filepath.Join(s.o.Root, copiesName, name), nil
+}
+
+// Copy copies repo c's folder, all but its Actions cache, to runner name's
+// copy, hands the copy to uid:gid with mode 0700, marks the repo used now
+// and returns the copy. Copies taken at the same time see the same
+// snapshot. A failed copy leaves nothing behind, not even an earlier copy
+// with this name. A job that runs on a copy is not registered with InUse:
+// InUse names jobs that mount the repo's own folder.
+func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gid int) (string, error) {
+	if !s.Enabled() {
+		return "", errors.New("the repo cache is off")
+	}
+	if s.o.CopyTree == nil || s.o.FreeDisk == nil {
+		return "", errors.New("repo cache: no way to copy or to measure free disk")
+	}
+	k, err := Key(c)
+	if err != nil {
+		return "", err
+	}
+	dst, err := s.CopyPath(name)
+	if err != nil {
+		return "", err
+	}
+	shared := filepath.Join(s.o.Root, k)
+	s.mu.Lock()
+	need, err := s.startCopyLocked(c, k, shared)
+	s.mu.Unlock()
+	if err != nil {
+		if ok, cerr := s.checkCopies(); ok && cerr == nil {
+			_ = os.Remove(keyFile(dst))
+			_ = os.RemoveAll(dst)
+		}
+		return "", fmt.Errorf("repo cache: %w", err)
+	}
+	defer func() {
+		s.mu.Lock()
+		if s.copying[k]--; s.copying[k] <= 0 {
+			delete(s.copying, k)
+		}
+		s.reserved -= need
+		s.mu.Unlock()
+	}()
+	if err := s.copyInto(ctx, shared, dst, uid, gid); err != nil {
+		_ = os.Remove(keyFile(dst))
+		_ = os.RemoveAll(dst)
+		return "", fmt.Errorf("repo cache: %w", err)
+	}
+	if err := os.WriteFile(keyFile(dst), []byte(k), 0o600); err != nil {
+		_ = os.Remove(keyFile(dst))
+		_ = os.RemoveAll(dst)
+		return "", fmt.Errorf("repo cache: %w", err)
+	}
+	return dst, nil
+}
+
+// startCopyLocked checks the folders a copy goes through and that the copy
+// leaves MinFree free after the copies already being taken, marks the repo
+// used, counts the copy, reserves the bytes it needs and returns them.
+func (s *Store) startCopyLocked(c core.CacheRepo, k, shared string) (int64, error) {
+	if err := s.ensureRoot(); err != nil {
+		return 0, err
+	}
+	if err := s.ensureOwnDir(filepath.Join(s.o.Root, copiesName)); err != nil {
+		return 0, err
+	}
+	if fi, err := os.Lstat(shared); err == nil && !fi.IsDir() {
+		return 0, fmt.Errorf("%s is not a folder", shared)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	idx := s.load()
+	e := idx.Repos[k]
+	var need int64
+	if e != nil {
+		need = e.Bytes
+	}
+	if need == 0 {
+		need = usage(shared)
+	}
+	free, err := s.o.FreeDisk(s.o.Root)
+	if err != nil {
+		return 0, fmt.Errorf("measure free disk: %w", err)
+	}
+	if free-need-s.reserved < s.o.MinFree {
+		return 0, fmt.Errorf("%w: %d bytes free, %d held for copies under way, the copy needs %d and %d must stay free", ErrNoRoom, free, s.reserved, need, s.o.MinFree)
+	}
+	if e == nil {
+		e = &entry{}
+		idx.Repos[k] = e
+	}
+	e.Forge, e.Repo, e.LastUsed = c.Forge, c.Repo, s.o.Now().UTC()
+	if err := s.save(idx); err != nil {
+		return 0, err
+	}
+	s.copying[k]++
+	s.reserved += need
+	return need, nil
+}
+
+func (s *Store) copyInto(ctx context.Context, shared, dst string, uid, gid int) error {
+	// A leftover with this name is from an earlier job; it goes.
+	if err := os.Remove(keyFile(dst)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(dst); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return err
+	}
+	ents, err := os.ReadDir(shared)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var srcs []string
+	for _, d := range ents {
+		if d.Name() != ActionsDir {
+			srcs = append(srcs, filepath.Join(shared, d.Name()))
+		}
+	}
+	if len(srcs) > 0 {
+		if err := s.o.CopyTree(ctx, srcs, dst); err != nil {
+			return fmt.Errorf("copy %s: %w", shared, err)
+		}
+	}
+	if s.o.Chown != nil {
+		if err := s.o.Chown(dst, uid, gid); err != nil {
+			return fmt.Errorf("chown %s: %w", dst, err)
+		}
+	}
+	return nil
+}
+
+// Promote makes runner name's copy repo c's folder. The repo's Actions
+// cache moves into the copy first, and any one the job planted there is
+// deleted. The swap is one step where the platform has it, and two renames
+// under the store's lock where it doesn't. The last promotion wins; nothing
+// is merged. It returns ErrCopyBusy while another copy of the repo is
+// being taken, ErrRepoBusy while InUse names the repo (drop the promoting
+// job from InUse first), and ErrCopyMismatch when the copy was not taken
+// from repo c.
+func (s *Store) Promote(c core.CacheRepo, name string) error {
+	if !s.Enabled() {
+		return errors.New("the repo cache is off")
+	}
+	k, err := Key(c)
+	if err != nil {
+		return err
+	}
+	cp, err := s.CopyPath(name)
+	if err != nil {
+		return err
+	}
+	shared := filepath.Join(s.o.Root, k)
+	s.mu.Lock()
+	old, err := s.promoteLocked(k, shared, cp)
+	if err == nil {
+		idx := s.load()
+		if e := idx.Repos[k]; e != nil {
+			e.Forge, e.Repo, e.LastUsed = c.Forge, c.Repo, s.o.Now().UTC()
+		} else {
+			idx.Repos[k] = &entry{Forge: c.Forge, Repo: c.Repo, LastUsed: s.o.Now().UTC()}
+		}
+		err = s.save(idx)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("repo cache: %w", err)
+	}
+	if old != "" {
+		if err := os.RemoveAll(old); err != nil {
+			return fmt.Errorf("repo cache: promoted, but the old folder stays until a reset: %w", err)
+		}
+	}
+	return nil
+}
+
+// promoteLocked swaps cp in for shared and returns where the old folder
+// went, "" when there was none.
+func (s *Store) promoteLocked(k, shared, cp string) (string, error) {
+	if s.copying[k] > 0 {
+		return "", ErrCopyBusy
+	}
+	inUse, err := s.o.InUse()
+	if err != nil {
+		return "", err
+	}
+	if inUse[k] {
+		return "", ErrRepoBusy
+	}
+	if err := s.ensureRoot(); err != nil {
+		return "", err
+	}
+	if _, err := s.checkCopies(); err != nil {
+		return "", err
+	}
+	if b, err := os.ReadFile(keyFile(cp)); err != nil || string(b) != k {
+		return "", ErrCopyMismatch
+	}
+	if err := os.Remove(keyFile(cp)); err != nil {
+		return "", err
+	}
+	if fi, err := os.Lstat(cp); err != nil {
+		return "", err
+	} else if !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", cp)
+	}
+	planted := filepath.Join(cp, ActionsDir)
+	if err := os.RemoveAll(planted); err != nil {
+		return "", err
+	}
+	fi, err := os.Lstat(shared)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", os.Rename(cp, shared)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", shared)
+	}
+	actions := filepath.Join(shared, ActionsDir)
+	moved := false
+	if _, err := os.Lstat(actions); err == nil {
+		if err := os.Rename(actions, planted); err != nil {
+			return "", err
+		}
+		moved = true
+	}
+	old, err := swapDirs(shared, cp)
+	if err != nil && moved {
+		_ = os.Rename(planted, actions)
+	}
+	return old, err
+}
+
+// swapDirs is exchange; tests set it to swapByRename.
+var swapDirs = exchange
+
+// swapByRename swaps cp in for shared with two renames, so it must run
+// under the store's lock. It returns where the old folder went.
+func swapByRename(shared, cp string) (string, error) {
+	old := cp + ".old" // runner names never hold a dot
+	if err := os.RemoveAll(old); err != nil {
+		return "", err
+	}
+	if err := os.Rename(shared, old); err != nil {
+		return "", err
+	}
+	if err := os.Rename(cp, shared); err != nil {
+		_ = os.Rename(old, shared)
+		return "", err
+	}
+	return old, nil
+}
+
+// checkCopies refuses a Root or .copies that is not a real folder (a
+// symlink to somewhere else) or that another uid owns. It reports whether
+// .copies exists.
+func (s *Store) checkCopies() (bool, error) {
+	for _, dir := range []string{s.o.Root, filepath.Join(s.o.Root, copiesName)} {
+		fi, err := os.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !fi.IsDir() {
+			return false, fmt.Errorf("%s is not a folder", dir)
+		}
+		if uid, ok := ownerOf(fi); ok && uid != s.o.Owner {
+			return false, fmt.Errorf("%s is owned by uid %d, not %d", dir, uid, s.o.Owner)
+		}
+	}
+	return true, nil
+}
+
+// DropCopy deletes runner name's copy. A missing copy is not an error.
+func (s *Store) DropCopy(name string) error {
+	cp, err := s.CopyPath(name)
+	if err != nil {
+		return err
+	}
+	if ok, err := s.checkCopies(); err != nil || !ok {
+		return err
+	}
+	for _, p := range []string{keyFile(cp), cp, cp + ".old"} {
+		if err := os.RemoveAll(p); err != nil {
+			return fmt.Errorf("repo cache: drop copy: %w", err)
+		}
+	}
+	return nil
+}
+
+// DropCopies deletes every copy, including ones no job names any more.
+func (s *Store) DropCopies() error {
+	ok, err := s.checkCopies()
+	if err != nil || !ok {
+		return err
+	}
+	dir := filepath.Join(s.o.Root, copiesName)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, d := range ents {
+		if err := os.RemoveAll(filepath.Join(dir, d.Name())); err != nil {
+			return fmt.Errorf("repo cache: drop copies: %w", err)
+		}
 	}
 	return nil
 }
