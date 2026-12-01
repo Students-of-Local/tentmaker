@@ -19,6 +19,18 @@ import (
 // racing the copy would.
 var testHookAfterStat func(path string)
 
+var (
+	clone     = cloneFile       // tests that need the bytes copied swap it
+	copyChunk = int64(64 << 20) // bytes moved between context and room checks
+)
+
+// treeCopy is one copyNoFollow run.
+type treeCopy struct {
+	ctx   context.Context
+	room  func() error
+	since int64 // bytes written since room last passed
+}
+
 // copyNoFollow copies each of srcs into the folder dst. It runs as root
 // over a tree the runner user can change while it runs, so it never
 // follows a symlink in a source: each folder and file is opened relative
@@ -27,15 +39,19 @@ var testHookAfterStat func(path string)
 // type mid-copy fails the copy; it never reaches a file outside the
 // source. Links are copied as links. Owners, permission bits (not setuid,
 // setgid or sticky) and modification times are kept; anything but files,
-// folders and links is skipped, and hard links become separate files. dst
-// is the caller's and out of the runner's reach, so it is written by path.
-func copyNoFollow(ctx context.Context, srcs []string, dst string) error {
+// folders and links is skipped, and hard links become separate files.
+// Holes stay holes on Linux, and a reflink shares blocks where it can.
+// room, when set, runs before every copyChunk bytes written; its error
+// fails the copy, so a growing source can't fill the disk. dst is the
+// caller's and out of the runner's reach, so it is written by path.
+func copyNoFollow(ctx context.Context, srcs []string, dst string, room func() error) error {
+	c := &treeCopy{ctx: ctx, room: room}
 	for _, src := range srcs {
 		parent, err := unix.Open(filepath.Dir(src), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return fmt.Errorf("open %s: %w", filepath.Dir(src), err)
 		}
-		err = copyAt(ctx, parent, filepath.Base(src), src, filepath.Join(dst, filepath.Base(src)))
+		err = c.copyAt(parent, filepath.Base(src), src, filepath.Join(dst, filepath.Base(src)))
 		unix.Close(parent)
 		if err != nil {
 			return err
@@ -46,8 +62,8 @@ func copyNoFollow(ctx context.Context, srcs []string, dst string) error {
 
 // copyAt copies the entry name in the folder open at dirfd (shown as from
 // in errors) to the path to.
-func copyAt(ctx context.Context, dirfd int, name, from, to string) error {
-	if err := ctx.Err(); err != nil {
+func (c *treeCopy) copyAt(dirfd int, name, from, to string) error {
+	if err := c.ctx.Err(); err != nil {
 		return err
 	}
 	var st unix.Stat_t
@@ -68,14 +84,14 @@ func copyAt(ctx context.Context, dirfd int, name, from, to string) error {
 		}
 		return os.Lchown(to, int(st.Uid), int(st.Gid))
 	case unix.S_IFDIR:
-		return copyDirAt(ctx, dirfd, name, from, to)
+		return c.copyDirAt(dirfd, name, from, to)
 	case unix.S_IFREG:
-		return copyFileAt(dirfd, name, from, to)
+		return c.copyFileAt(dirfd, name, from, to)
 	}
 	return nil // sockets, fifos, devices: never cache content
 }
 
-func copyDirAt(ctx context.Context, dirfd int, name, from, to string) error {
+func (c *treeCopy) copyDirAt(dirfd int, name, from, to string) error {
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", from, err)
@@ -97,14 +113,14 @@ func copyDirAt(ctx context.Context, dirfd int, name, from, to string) error {
 		return fmt.Errorf("read %s: %w", from, err)
 	}
 	for _, n := range names {
-		if err := copyAt(ctx, fd, n, filepath.Join(from, n), filepath.Join(to, n)); err != nil {
+		if err := c.copyAt(fd, n, filepath.Join(from, n), filepath.Join(to, n)); err != nil {
 			return err
 		}
 	}
 	return setMeta(to, fi)
 }
 
-func copyFileAt(dirfd int, name, from, to string) error {
+func (c *treeCopy) copyFileAt(dirfd int, name, from, to string) error {
 	// O_NONBLOCK: a fifo swapped in for the file must not hang the open.
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -127,8 +143,8 @@ func copyFileAt(dirfd int, name, from, to string) error {
 	if err != nil {
 		return err
 	}
-	if cloneFile(out, in) != nil {
-		if _, err := io.Copy(out, in); err != nil {
+	if clone(out, in) != nil {
+		if err := c.copyData(out, in, fi.Size()); err != nil {
 			out.Close()
 			return fmt.Errorf("copy %s: %w", from, err)
 		}
@@ -137,6 +153,37 @@ func copyFileAt(dirfd int, name, from, to string) error {
 		return err
 	}
 	return setMeta(to, fi)
+}
+
+// copyRange copies n bytes at off from in to out, copyChunk at a time,
+// checking ctx and room between chunks. It stops quietly where in ends.
+func (c *treeCopy) copyRange(out, in *os.File, off, n int64) error {
+	_, err1 := in.Seek(off, io.SeekStart)
+	_, err2 := out.Seek(off, io.SeekStart)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	for n > 0 {
+		if err := c.ctx.Err(); err != nil {
+			return err
+		}
+		if c.room != nil && c.since >= copyChunk {
+			if err := c.room(); err != nil {
+				return err
+			}
+			c.since = 0
+		}
+		k, err := io.CopyN(out, in, min(n, copyChunk))
+		c.since += k
+		n -= k
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setMeta gives the copy at to the owner, permission bits and modification

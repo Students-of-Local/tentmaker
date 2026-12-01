@@ -4,6 +4,7 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -29,7 +30,7 @@ func TestCopyNoFollowNeverLeavesTheSource(t *testing.T) {
 
 	dst := filepath.Join(base, "copy")
 	must(t, os.Mkdir(dst, 0o700))
-	must(t, copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst))
+	must(t, copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst, nil))
 	obj := filepath.Join(dst, "go-build", "x", "obj")
 	if b, err := os.ReadFile(obj); err != nil || string(b) != "obj" {
 		t.Fatalf("copied obj %q, %v", b, err)
@@ -51,7 +52,7 @@ func TestCopyNoFollowNeverLeavesTheSource(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { testHookAfterStat = nil })
-	if err := copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst2); err == nil {
+	if err := copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst2, nil); err == nil {
 		t.Fatal("copy of a folder swapped for a link succeeded")
 	}
 	noShadow(t, dst2)
@@ -69,7 +70,7 @@ func TestCopyNoFollowNeverLeavesTheSource(t *testing.T) {
 			must(t, os.Symlink(filepath.Join(outside, "shadow"), obj))
 		}
 	}
-	if err := copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst3); err == nil {
+	if err := copyNoFollow(ctx, []string{filepath.Join(src, "go-build")}, dst3, nil); err == nil {
 		t.Fatal("copy of a file swapped for a link succeeded")
 	}
 	noShadow(t, dst3)
@@ -87,4 +88,35 @@ func noShadow(t *testing.T, dir string) {
 		}
 		return nil
 	})
+}
+
+// An error from room fails the copy part way.
+func TestCopyNoFollowStopsWhenRoomFails(t *testing.T) {
+	noClone(t)
+	old := copyChunk
+	copyChunk = 4 << 10
+	t.Cleanup(func() { copyChunk = old })
+	base := t.TempDir()
+	src := filepath.Join(base, "repo", "npm")
+	must(t, os.MkdirAll(src, 0o700))
+	must(t, os.WriteFile(filepath.Join(src, "blob"), make([]byte, 64<<10), 0o600))
+	dst := filepath.Join(base, "copy")
+	must(t, os.Mkdir(dst, 0o700))
+	full := errors.New("disk nearly full")
+	calls := 0
+	err := copyNoFollow(context.Background(), []string{src}, dst, func() error {
+		if calls++; calls == 3 {
+			return full
+		}
+		return nil
+	})
+	if !errors.Is(err, full) || calls != 3 {
+		t.Fatalf("copy returned %v after %d room checks, want %v on the 3rd", err, calls, full)
+	}
+}
+
+// noClone makes t's copies write their bytes, as on ext4 (no reflinks).
+func noClone(t *testing.T) {
+	clone = func(out, in *os.File) error { return errors.ErrUnsupported }
+	t.Cleanup(func() { clone = cloneFile })
 }
