@@ -24,11 +24,31 @@ var (
 	copyChunk = int64(64 << 20) // bytes moved between context and room checks
 )
 
+// entryCost is what each folder, file and link costs against room: about
+// an inode and a block, so a tree of empty entries can't skip the checks.
+const entryCost = 4096
+
 // treeCopy is one copyNoFollow run.
 type treeCopy struct {
 	ctx   context.Context
 	room  func() error
 	since int64 // bytes written since room last passed
+}
+
+// charge counts n bytes written, then checks the context, and room once
+// copyChunk bytes have been written since it last passed.
+func (c *treeCopy) charge(n int64) error {
+	c.since += n
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if c.room != nil && c.since >= copyChunk {
+		if err := c.room(); err != nil {
+			return err
+		}
+		c.since = 0
+	}
+	return nil
 }
 
 // copyNoFollow copies each of srcs into the folder dst. It runs as root
@@ -41,7 +61,8 @@ type treeCopy struct {
 // setgid or sticky) and modification times are kept; anything but files,
 // folders and links is skipped, and hard links become separate files.
 // Holes stay holes on Linux, and a reflink shares blocks where it can.
-// room, when set, runs before every copyChunk bytes written; its error
+// room, when set, runs before every copyChunk bytes written (each entry
+// counts entryCost); its error
 // fails the copy, so a growing source can't fill the disk. dst is the
 // caller's and out of the runner's reach, so it is written by path.
 func copyNoFollow(ctx context.Context, srcs []string, dst string, room func() error) error {
@@ -61,13 +82,16 @@ func copyNoFollow(ctx context.Context, srcs []string, dst string, room func() er
 }
 
 // copyAt copies the entry name in the folder open at dirfd (shown as from
-// in errors) to the path to.
+// in errors) to the path to. An entry gone before it is opened is skipped,
+// as cp does: a job of the repo deletes and renames as it builds.
 func (c *treeCopy) copyAt(dirfd int, name, from, to string) error {
-	if err := c.ctx.Err(); err != nil {
+	if err := c.charge(entryCost); err != nil {
 		return err
 	}
 	var st unix.Stat_t
-	if err := unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	if err := unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(err, unix.ENOENT) {
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("stat %s: %w", from, err)
 	}
 	if testHookAfterStat != nil {
@@ -76,7 +100,9 @@ func (c *treeCopy) copyAt(dirfd int, name, from, to string) error {
 	switch st.Mode & unix.S_IFMT {
 	case unix.S_IFLNK:
 		l, err := readlinkAt(dirfd, name)
-		if err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		} else if err != nil {
 			return fmt.Errorf("readlink %s: %w", from, err)
 		}
 		if err := os.Symlink(l, to); err != nil {
@@ -93,7 +119,9 @@ func (c *treeCopy) copyAt(dirfd int, name, from, to string) error {
 
 func (c *treeCopy) copyDirAt(dirfd int, name, from, to string) error {
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("open %s: %w", from, err)
 	}
 	d := os.NewFile(uintptr(fd), from)
@@ -108,22 +136,27 @@ func (c *treeCopy) copyDirAt(dirfd int, name, from, to string) error {
 	if err := os.Mkdir(to, 0o700); err != nil {
 		return err
 	}
-	names, err := d.Readdirnames(-1)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", from, err)
-	}
-	for _, n := range names {
-		if err := c.copyAt(fd, n, filepath.Join(from, n), filepath.Join(to, n)); err != nil {
-			return err
+	for { // in batches, so a huge folder's names never sit in memory at once
+		names, err := d.Readdirnames(1024)
+		for _, n := range names {
+			if err := c.copyAt(fd, n, filepath.Join(from, n), filepath.Join(to, n)); err != nil {
+				return err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return setMeta(to, fi)
+		} else if err != nil {
+			return fmt.Errorf("read %s: %w", from, err)
 		}
 	}
-	return setMeta(to, fi)
 }
 
 func (c *treeCopy) copyFileAt(dirfd int, name, from, to string) error {
 	// O_NONBLOCK: a fifo swapped in for the file must not hang the open.
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if err != nil {
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("open %s: %w", from, err)
 	}
 	if err := unix.SetNonblock(fd, false); err != nil {
@@ -164,14 +197,8 @@ func (c *treeCopy) copyRange(out, in *os.File, off, n int64) error {
 		return err
 	}
 	for n > 0 {
-		if err := c.ctx.Err(); err != nil {
+		if err := c.charge(0); err != nil {
 			return err
-		}
-		if c.room != nil && c.since >= copyChunk {
-			if err := c.room(); err != nil {
-				return err
-			}
-			c.since = 0
 		}
 		k, err := io.CopyN(out, in, min(n, copyChunk))
 		c.since += k

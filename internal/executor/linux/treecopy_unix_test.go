@@ -5,6 +5,7 @@ package linux
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -119,4 +120,36 @@ func TestCopyNoFollowStopsWhenRoomFails(t *testing.T) {
 func noClone(t *testing.T) {
 	clone = func(out, in *os.File) error { return errors.ErrUnsupported }
 	t.Cleanup(func() { clone = cloneFile })
+}
+
+// Empty entries count against room too, and an entry a job deletes before
+// the copy opens it is skipped, not a failed copy.
+func TestCopyNoFollowChargesEntriesAndSkipsVanished(t *testing.T) {
+	old := copyChunk
+	copyChunk = 8 * entryCost
+	t.Cleanup(func() { copyChunk = old })
+	base := t.TempDir()
+	src := filepath.Join(base, "repo", "npm")
+	must(t, os.MkdirAll(src, 0o700))
+	for i := range 64 {
+		must(t, os.WriteFile(filepath.Join(src, fmt.Sprint(i)), nil, 0o600))
+	}
+	gone := filepath.Join(src, "7")
+	testHookAfterStat = func(p string) {
+		if p == gone {
+			must(t, os.Remove(gone))
+		}
+	}
+	t.Cleanup(func() { testHookAfterStat = nil })
+	dst := filepath.Join(base, "copy")
+	must(t, os.Mkdir(dst, 0o700))
+	calls := 0
+	must(t, copyNoFollow(context.Background(), []string{src}, dst, func() error { calls++; return nil }))
+	if calls < 4 {
+		t.Fatalf("room ran %d times for 65 empty entries, want at least 4", calls)
+	}
+	_, err7 := os.Lstat(filepath.Join(dst, "npm", "7"))
+	if _, err8 := os.Lstat(filepath.Join(dst, "npm", "8")); err7 == nil || err8 != nil {
+		t.Fatal("want the vanished entry skipped and the rest copied")
+	}
 }
