@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -391,6 +392,30 @@ func TestCopyStopsAtTheDiskFloor(t *testing.T) {
 	}
 	if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) {
 		t.Fatal("a copy stopped at the floor left something behind")
+	}
+}
+
+// A copy job whose Start fails after its copy was taken leaves no copy.
+func TestFailedStartDropsCopy(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	withCopies(t, v, 1<<40, 0)
+	seedRepo(t, v, "acme/app")
+	prev := v.f.respond
+	v.f.respond = func(c Cmd) (Result, error) {
+		if c.Path == "systemd-run" && slices.Contains(c.Args, "--unit="+unitName("job-copy")) {
+			return Result{Code: 1}, errors.New("systemd-run: failed")
+		}
+		if prev != nil {
+			return prev(c)
+		}
+		return Result{}, nil
+	}
+	if err := v.e.Start(context.Background(), copySpec("job-copy", "acme/app")); err == nil {
+		t.Fatal("want an error")
+	}
+	if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) || exists(cp+".key") {
+		t.Fatal("a failed start left its copy behind")
 	}
 }
 

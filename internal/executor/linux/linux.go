@@ -387,6 +387,14 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 		return fmt.Errorf("job %s already exists", spec.Name)
 	}
 	e.claimCache(ctx, spec, uid, gid)
+	started := false
+	defer func() { // a copy can be gigabytes: a failed start drops it
+		if !started && spec.Cache.Copy {
+			if err := e.cache.DropCopy(spec.Name); err != nil {
+				e.log.Warn("repo cache copy", "name", spec.Name, "error", err)
+			}
+		}
+	}()
 	dir := e.jobDir(spec.Name)
 	undo := func() {
 		os.RemoveAll(dir)
@@ -406,7 +414,9 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 		return fmt.Errorf("%v; no job runs without a network namespace of its own", err)
 	}
 	if kind == core.KindSandbox {
-		return e.startSandbox(ctx, spec, uid, gid, netns)
+		err := e.startSandbox(ctx, spec, uid, gid, netns)
+		started = err == nil
+		return err
 	}
 	// The secret waits in a root-only 0600 file. systemd opens it as the
 	// unit's stdin before it drops to the runner user; it is gone as soon as
@@ -427,6 +437,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 		undo()
 		return fmt.Errorf("start unit %s: %s", unitName(spec.Name), redact(err.Error(), spec.Grant.Secret))
 	}
+	started = true
 	rec, cached, _ := e.slotOf(spec.Name)
 	e.log.Info("job started", "executor", Name, "name", spec.Name, "kind", kind,
 		"memory", spec.Limits.MemoryBytes, "cpus", spec.Limits.CPUs, "cache", cached, "cache_copy", cached && rec.Copy, "dir", dir)
