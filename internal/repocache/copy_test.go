@@ -67,11 +67,6 @@ func TestPromoteSwapsAndKeepsActionsDir(t *testing.T) {
 				t.Fatal(err)
 			}
 			write(t, filepath.Join(shared, "go", "old"), "old")
-			ar, err := s.ActionsRoot(c, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ar.Close()
 			write(t, filepath.Join(shared, ActionsDir, "entry"), "kept")
 			cp, err := s.Copy(context.Background(), c, "runner-1", os.Getuid(), os.Getgid())
 			if err != nil {
