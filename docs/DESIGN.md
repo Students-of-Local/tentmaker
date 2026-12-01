@@ -1133,6 +1133,7 @@ type Tailscale interface {
     WhoIs(ctx context.Context, remoteAddr string) (Identity, error)
 }
 func NewTailscaleCLI() Tailscale                 // shells out to `tailscale status --json`, `tailscale whois --json`
+                                                 // with TAILSCALE_BE_CLI=1, so the macOS app binary acts as the CLI under launchd
 type Options struct {
     Device, Pool string; Port int; Members []string
     Viewers   []string                           // mesh.viewers: tag:<name>, node names or ids that may read the views alone

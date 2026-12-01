@@ -3,6 +3,7 @@ package mesh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func readFixture(t *testing.T, name string) []byte {
@@ -240,4 +242,89 @@ func TestCLIBinaryMissing(t *testing.T) {
 	if _, err := c.Self(context.Background()); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("got %v", err)
 	}
+}
+
+// guiFailed is what the macOS Tailscale.app binary printed to stdout, with
+// exit status 0, when the root launchd daemon ran it without
+// TAILSCALE_BE_CLI=1 (rectory1, Tailscale 1.104.5, 2026-12-01).
+const guiFailed = "The Tailscale GUI failed to start: The operation couldn\u2019t be completed. (Tailscale.CLIError error 3.)\n\n"
+
+func TestCLIStatusNotJSON(t *testing.T) {
+	fr := &fakeRunner{out: map[string][]byte{"status": []byte(guiFailed), "whois": []byte(guiFailed)}}
+	c := newCLI(fr.run, func() (string, error) { return "/Applications/Tailscale.app/Contents/MacOS/Tailscale", nil }, time.Now)
+	_, err := c.Self(context.Background())
+	if err == nil {
+		t.Fatal("Self: want error")
+	}
+	want := "The Tailscale GUI failed to start: The operation couldn\u2019t be completed. (Tailscale.CLIError error 3.)"
+	if msg := err.Error(); !strings.Contains(msg, want) || strings.Contains(msg, "invalid character") || strings.Contains(msg, "\n") {
+		t.Errorf("Self error should quote the CLI's text on one line, got %q", msg)
+	}
+	if _, err := c.WhoIs(context.Background(), "100.64.0.2"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("WhoIs error should quote the CLI's text, got %v", err)
+	}
+}
+
+func TestNotJSON(t *testing.T) {
+	long := strings.Repeat("x", notJSONMax-1) + "\u00e9" + strings.Repeat("y", 300)
+	for _, tc := range []struct {
+		in, want, not string
+	}{
+		{guiFailed, `tailscale status printed this instead of JSON: "The Tailscale GUI failed to start: `, "invalid character"},
+		{"", "tailscale status printed nothing", ""},
+		{"  \n\t", "tailscale status printed nothing", ""},
+		{"not json\nsecond line", `printed this instead of JSON: "not json"`, "second line"},
+		{`{"BackendState":`, "tailscale status: unexpected end of JSON input", "instead of JSON"},
+		{long, `"` + strings.Repeat("x", notJSONMax-1) + `"...`, "y"},
+	} {
+		_, _, err := ParseStatus([]byte(tc.in))
+		if err == nil {
+			t.Errorf("ParseStatus(%q): want error", tc.in)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) || (tc.not != "" && strings.Contains(err.Error(), tc.not)) {
+			t.Errorf("ParseStatus(%q): got %q, want it to contain %q and not %q", tc.in, err, tc.want, tc.not)
+		}
+		if !utf8.ValidString(err.Error()) {
+			t.Errorf("ParseStatus(%q): error is not valid UTF-8: %q", tc.in, err)
+		}
+	}
+}
+
+func TestTailscaleEnv(t *testing.T) {
+	got := tailscaleEnv([]string{"PATH=/usr/bin:/bin", "TAILSCALE_BE_CLI=0", "HOME=/var/root", "TAILSCALE_BE_CLI="})
+	want := []string{"PATH=/usr/bin:/bin", "HOME=/var/root", "TAILSCALE_BE_CLI=1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := tailscaleEnv(nil); !reflect.DeepEqual(got, []string{"TAILSCALE_BE_CLI=1"}) {
+		t.Fatalf("empty base: got %q", got)
+	}
+}
+
+// TestExecRunnerSetsBeCLI runs this test binary as a stand-in for the
+// tailscale CLI and checks the child saw TAILSCALE_BE_CLI=1, even when the
+// parent's environment says otherwise.
+func TestExecRunnerSetsBeCLI(t *testing.T) {
+	if os.Getenv("TENTMAKER_TEST_PRINT_BE_CLI") == "1" {
+		return
+	}
+	t.Setenv("TENTMAKER_TEST_PRINT_BE_CLI", "1")
+	t.Setenv("TAILSCALE_BE_CLI", "0")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := ExecRunner(ctx, os.Args[0], "-test.run=^TestExecRunnerChild$", "-test.v")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "TAILSCALE_BE_CLI=[1]") {
+		t.Fatalf("child did not see TAILSCALE_BE_CLI=1:\n%s", out)
+	}
+}
+
+func TestExecRunnerChild(t *testing.T) {
+	if os.Getenv("TENTMAKER_TEST_PRINT_BE_CLI") != "1" {
+		t.Skip("helper for TestExecRunnerSetsBeCLI")
+	}
+	fmt.Printf("TAILSCALE_BE_CLI=[%s]\n", os.Getenv("TAILSCALE_BE_CLI"))
 }
