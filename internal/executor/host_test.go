@@ -58,3 +58,12 @@ func TestForHost(t *testing.T) {
 	// The real entry point runs on this machine without touching it.
 	ForHost(cfg, bin, nil)
 }
+
+// A copy of a repo's cache leaves guards.min_free_disk free.
+func TestLinuxOptionsKeepMinFreeDisk(t *testing.T) {
+	var cfg config.Config
+	cfg.Guards.MinFreeDisk = 7 * config.GiB
+	if got := linuxOptions(cfg, nil, nil, "amd64").MinFreeDisk; got != int64(7*config.GiB) {
+		t.Fatalf("MinFreeDisk = %d, want %d", got, int64(7*config.GiB))
+	}
+}

@@ -105,3 +105,21 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// The fake records each SettleCopy for the worker's tests to read back.
+func TestSettleCopyIsRecorded(t *testing.T) {
+	e := New("fake", 0)
+	if e.CopiesCaches() {
+		t.Fatal("copies caches by default")
+	}
+	e.SetCopiesCaches(true)
+	repo := core.CacheRepo{Forge: "github", Repo: "acme/app", Copy: true}
+	_, before := e.Settled("tm-a-00000001")
+	e.SettleCopy(ctx, "tm-a-00000001", repo, true)
+	e.SettleCopy(ctx, "tm-a-00000002", repo, false)
+	p1, ok1 := e.Settled("tm-a-00000001")
+	p2, ok2 := e.Settled("tm-a-00000002")
+	if !e.CopiesCaches() || before || !p1 || !ok1 || p2 || !ok2 {
+		t.Fatalf("copies %v; settled before %v; promoted %v %v; discarded %v %v", e.CopiesCaches(), before, p1, ok1, p2, ok2)
+	}
+}

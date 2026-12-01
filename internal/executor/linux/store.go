@@ -131,10 +131,10 @@ func (e *Executor) boundStore() (storeRec, bool, error) {
 }
 
 // storeFor is the host path of the store job name uses, or "": the job has
-// a repo cache and that repo's store is bound.
+// a repo cache, not a copy, and that repo's store is bound.
 func (e *Executor) storeFor(name string) string {
 	r, ok, err := e.slotOf(name)
-	if err != nil || !ok {
+	if err != nil || !ok || r.Copy {
 		return ""
 	}
 	b, bound, err := e.boundStore()
@@ -216,8 +216,10 @@ func (e *Executor) claimStore(ctx context.Context, spec core.ExecSpec, uid, gid 
 		}
 		bound = false
 	}
+	// A copy job gets no store: once bound, any job beside it could reach
+	// the store until the reset, and a copy of it costs gigabytes.
 	r, ok, err := e.slotOf(spec.Name)
-	if err != nil || !ok {
+	if err != nil || !ok || r.Copy {
 		return nil
 	}
 	c := core.CacheRepo{Forge: r.Forge, Repo: r.Repo}

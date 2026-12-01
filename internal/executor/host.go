@@ -28,7 +28,7 @@ func forHost(goos, goarch string, cfg config.Config, binary func(core.Platform) 
 	var e core.Executor
 	switch goos {
 	case "linux":
-		e = linux.New(linux.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, Log: log, Binary: binary, Arch: ghArch(goarch), AllowLAN: cfg.Guards.AllowLAN, CacheMax: repoCacheMax(cfg)})
+		e = linux.New(linuxOptions(cfg, binary, log, goarch))
 	case "darwin":
 		e = darwin.New(darwin.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, Log: log, Binary: binary, HostArch: goarch})
 	case "windows":
@@ -54,6 +54,12 @@ func forHost(goos, goarch string, cfg config.Config, binary func(core.Platform) 
 		}}
 	}
 	return []core.Executor{e}, nil
+}
+
+// linuxOptions are the linux executor's options from cfg.
+func linuxOptions(cfg config.Config, binary func(core.Platform) (string, error), log *slog.Logger, goarch string) linux.Options {
+	return linux.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, Log: log, Binary: binary, Arch: ghArch(goarch),
+		AllowLAN: cfg.Guards.AllowLAN, CacheMax: repoCacheMax(cfg), MinFreeDisk: int64(cfg.Guards.MinFreeDisk)}
 }
 
 // ghArch is GitHub's spelling of a Go GOARCH.

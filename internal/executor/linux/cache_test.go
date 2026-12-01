@@ -4,8 +4,10 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -341,4 +343,266 @@ func TestSlotAffinityByJobName(t *testing.T) {
 	if d := v.e.jobDir("chk-c2"); d == slot("2") || d == v.e.jobDir("chk-c1") {
 		t.Fatalf("two jobs share %s", d)
 	}
+}
+
+// withCopies rebuilds v's executor with free bytes free on its disk and
+// minFree to keep. Its copies are the real copyNoFollow; with *fail set one
+// leaves part of a copy and fails, and *hold, when set, runs first.
+func withCopies(t *testing.T, v *env, free, minFree int64) (fail *bool, hold *func()) {
+	fail, hold = new(bool), new(func())
+	v.o.FreeDisk = func(string) (int64, error) { return free, nil }
+	v.o.MinFreeDisk = minFree
+	v.e = New(v.o)
+	real := v.e.copyFn
+	v.e.copyFn = func(ctx context.Context, srcs []string, dst string) error {
+		if *hold != nil {
+			(*hold)()
+		}
+		if *fail {
+			os.WriteFile(filepath.Join(dst, "partial"), []byte("x"), 0o600)
+			return errors.New("copy failed")
+		}
+		return real(ctx, srcs, dst)
+	}
+	return fail, hold
+}
+
+// A copy that free disk drops under the floor part way through fails, and
+// the job runs cold.
+func TestCopyStopsAtTheDiskFloor(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	free := int64(1 << 40)
+	v.o.FreeDisk = func(string) (int64, error) { return free, nil }
+	v.o.MinFreeDisk = 1 << 30
+	v.e = New(v.o)
+	real := v.e.copyFn
+	v.e.copyFn = func(ctx context.Context, srcs []string, dst string) error {
+		free = 1 << 29 // the source grows once Copy has checked
+		return real(ctx, srcs, dst)
+	}
+	noClone(t)
+	old := copyChunk
+	copyChunk = 1
+	t.Cleanup(func() { copyChunk = old })
+	seedRepo(t, v, "acme/app")
+	must(t, v.e.Start(context.Background(), copySpec("job-copy", "acme/app")))
+	if b := unitBinds(findUnit(t, v.f, unitName("job-copy"))); len(b) != 0 || !strings.Contains(v.logs.String(), "without its repo cache") {
+		t.Fatalf("binds %q: want a cold job and a warning", b)
+	}
+	if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) {
+		t.Fatal("a copy stopped at the floor left something behind")
+	}
+}
+
+// A copy job whose Start fails after its copy was taken leaves no copy.
+func TestFailedStartDropsCopy(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	withCopies(t, v, 1<<40, 0)
+	seedRepo(t, v, "acme/app")
+	prev := v.f.respond
+	v.f.respond = func(c Cmd) (Result, error) {
+		if c.Path == "systemd-run" && slices.Contains(c.Args, "--unit="+unitName("job-copy")) {
+			return Result{Code: 1}, errors.New("systemd-run: failed")
+		}
+		if prev != nil {
+			return prev(c)
+		}
+		return Result{}, nil
+	}
+	if err := v.e.Start(context.Background(), copySpec("job-copy", "acme/app")); err == nil {
+		t.Fatal("want an error")
+	}
+	if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) || exists(cp+".key") {
+		t.Fatal("a failed start left its copy behind")
+	}
+}
+
+func copySpec(name, repo string) core.ExecSpec {
+	s := cachedSpec(name, "", repo)
+	s.Cache.Copy = true
+	return s
+}
+
+// seedRepo puts a build cache file and an Actions cache entry in repo's
+// folder and returns the folder.
+func seedRepo(t *testing.T, v *env, repo string) string {
+	p, _ := v.e.cache.Path(core.CacheRepo{Forge: "github", Repo: repo})
+	for _, d := range []string{"go-build", repocache.ActionsDir} {
+		must(t, os.MkdirAll(filepath.Join(p, d), 0o700))
+		must(t, os.WriteFile(filepath.Join(p, d, "old"), []byte("old"), 0o600))
+	}
+	return p
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// A direct job binds its repo's own folder, takes no copy, and its Clean
+// measures the repo as before; a copy job leaves its repo out of InUse,
+// which names only jobs on a repo's own folder.
+func TestDirectCacheIgnoresCopies(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	withCopies(t, v, 1<<40, 0)
+	ctx := context.Background()
+	app := core.CacheRepo{Forge: "github", Repo: "acme/app"}
+	own := seedRepo(t, v, "acme/app")
+	seedRepo(t, v, "acme/other")
+	must(t, v.e.Start(ctx, cachedSpec("job-direct", "", "acme/app")))
+	if b := unitBinds(findUnit(t, v.f, unitName("job-direct"))); len(b) != 1 || b[0] != own+":"+v.e.cacheMount() {
+		t.Fatalf("direct job binds %q, want only %s", b, own)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(v.o.CacheDir, "repos", ".copies")); len(ents) != 0 {
+		t.Fatalf("a direct job made copies: %v", ents)
+	}
+	must(t, v.e.Start(ctx, copySpec("job-copy", "acme/other")))
+	inUse, err := v.e.cacheInUse()
+	must(t, err)
+	ak, _ := repocache.Key(app)
+	if len(inUse) != 1 || !inUse[ak] {
+		t.Fatalf("in use %v: want the direct job's repo only", inUse)
+	}
+	v.f.respond = showResponder("inactive", "not-found", false)
+	must(t, v.e.Clean(ctx, "job-direct"))
+	if v.e.cache.Size(app) == 0 {
+		t.Fatal("Clean did not measure the direct job's repo")
+	}
+}
+
+// A copy job binds its own copy of the repo's cache, without the Actions
+// cache, and never gets the container store: not on an idle device, where
+// a direct job would bind it, nor when the repo's store is bound already.
+func TestCopyJobGetsNoContainerStore(t *testing.T) {
+	v, _ := storeTestEnv(t)
+	withCopies(t, v, 1<<40, 0)
+	ctx := context.Background()
+	seedRepo(t, v, "acme/app")
+	writeImages(t, storePath(t, v, "acme/app"))
+	must(t, v.e.Start(ctx, copySpec("job-copy", "acme/app")))
+	cp, _ := v.e.cache.CopyPath("job-copy")
+	job := findUnit(t, v.f, unitName("job-copy"))
+	if b := unitBinds(job); len(b) != 1 || b[0] != cp+":"+v.e.cacheMount() {
+		t.Fatalf("copy job binds %q, want only its copy %s", b, cp)
+	}
+	if !exists(filepath.Join(cp, "go-build", "old")) || exists(filepath.Join(cp, repocache.ActionsDir)) || v.f.chowns[cp] != [2]int{testUID, testGID} {
+		t.Fatal("the copy must hold the repo's cache without its Actions cache, owned by the runner")
+	}
+	if _, ok := unitEnv(job)["CONTAINERS_STORAGE_CONF"]; ok || len(podnsStarts(v.f)) != 0 {
+		t.Fatal("a copy job got the container store")
+	}
+	if u := usageOf(t, v, "job-copy"); u.ContainerStore != "" || u.RepoCache != core.CacheHit {
+		t.Fatalf("usage %+v: want a warm cache and no store outcome", u)
+	}
+	if !strings.Contains(v.logs.String(), "cache_copy=true") {
+		t.Fatal("the job started line doesn't say it runs on a copy")
+	}
+	k, _ := repocache.Key(core.CacheRepo{Forge: "github", Repo: "acme/app"})
+	must(t, v.e.writeStoreRec(storeRec{Forge: "github", Repo: "acme/app", Key: k, Verified: true, Boot: testBootID}))
+	must(t, v.e.Start(ctx, copySpec("job-copy2", "acme/app")))
+	if a := strings.Join(findUnit(t, v.f, unitName("job-copy2")).Args, " "); strings.Contains(a, v.e.storeMount()) {
+		t.Fatalf("a copy job binds the repo's bound store: %s", a)
+	}
+}
+
+// A copy refused for want of disk, or one cp fails, leaves no copy and the
+// job cold (no slot, no bind); settling it then changes nothing.
+func TestCopyFailureRunsCold(t *testing.T) {
+	for _, cpFails := range []bool{false, true} {
+		v := newEnv(t)
+		v.installed(t)
+		minFree := int64(1 << 30) // more than is left once the copy is taken
+		if cpFails {
+			minFree = 0
+		}
+		fail, _ := withCopies(t, v, 1<<30, minFree)
+		*fail = cpFails
+		ctx := context.Background()
+		own := seedRepo(t, v, "acme/app")
+		must(t, v.e.Start(ctx, copySpec("job-copy", "acme/app")))
+		_, slot, _ := v.e.slotOf("job-copy")
+		if b := unitBinds(findUnit(t, v.f, unitName("job-copy"))); len(b) != 0 || slot || !strings.Contains(v.logs.String(), "without its repo cache") {
+			t.Fatalf("cp fails %v: binds %q, slot %v: want a cold job and a warning", cpFails, b, slot)
+		}
+		if cp, _ := v.e.cache.CopyPath("job-copy"); exists(cp) || exists(cp+".key") {
+			t.Fatalf("cp fails %v: a failed copy left something behind", cpFails)
+		}
+		must(t, v.e.SettleCopy(ctx, "job-copy", core.CacheRepo{Forge: "github", Repo: "acme/app"}, true))
+		if !exists(filepath.Join(own, "go-build", "old")) || strings.Contains(v.logs.String(), "repo cache copy") {
+			t.Fatalf("cp fails %v: settling a job that had no copy changed something", cpFails)
+		}
+	}
+}
+
+// Clean leaves a copy for SettleCopy; Reset drops every copy, ones no job
+// names too, and keeps the repo's own folder.
+func TestResetDropsCopies(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	withCopies(t, v, 1<<40, 0)
+	ctx := context.Background()
+	own := seedRepo(t, v, "acme/app")
+	must(t, v.e.Start(ctx, copySpec("job-copy", "acme/app")))
+	cp, _ := v.e.cache.CopyPath("job-copy")
+	v.f.respond = showResponder("inactive", "not-found", false)
+	must(t, v.e.Clean(ctx, "job-copy"))
+	if !exists(filepath.Join(cp, "go-build", "old")) {
+		t.Fatal("Clean removed the job's copy before it was settled")
+	}
+	orphan, _ := v.e.cache.CopyPath("job-lost")
+	must(t, os.MkdirAll(orphan, 0o700))
+	must(t, os.WriteFile(orphan+".key", []byte("x"), 0o600))
+	must(t, os.WriteFile(v.e.baselinePath(), []byte(""), 0o600))
+	v.f.respond = func(c Cmd) (Result, error) { return Result{}, nil }
+	must(t, v.e.Reset(ctx))
+	if ents, _ := os.ReadDir(filepath.Dir(cp)); len(ents) != 0 || !exists(filepath.Join(own, "go-build", "old")) {
+		t.Fatalf("after reset: copies %v, and the repo's own folder must stay", ents)
+	}
+}
+
+// SettleCopy promotes a copy (the repo's Actions cache stays, the repo is
+// measured again) or discards it; a promotion the store refuses (the copy
+// is not the repo's, another copy is being taken, a job uses the repo's
+// own folder) discards it too and is not an error. No copy outlives it.
+func TestSettleCopyPromotesOrDiscards(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	_, hold := withCopies(t, v, 1<<40, 0)
+	ctx := context.Background()
+	app := core.CacheRepo{Forge: "github", Repo: "acme/app"}
+	own := seedRepo(t, v, "acme/app")
+	settle := func(name string, repo core.CacheRepo, promote, want bool) {
+		t.Helper()
+		cp, _ := v.e.cache.CopyPath(name)
+		if exists(cp) {
+			must(t, os.WriteFile(filepath.Join(cp, "go-build", name), nil, 0o600))
+		}
+		must(t, v.e.SettleCopy(ctx, name, repo, promote))
+		if got := exists(filepath.Join(own, "go-build", name)); got != want {
+			t.Fatalf("%s: promoted %v, want %v", name, got, want)
+		}
+		if exists(cp) || exists(cp+".key") || exists(cp+".old") {
+			t.Fatalf("%s: the copy outlived SettleCopy", name)
+		}
+	}
+	for _, n := range []string{"job-a", "job-b", "job-c", "job-d"} {
+		must(t, v.e.Start(ctx, copySpec(n, "acme/app")))
+	}
+	settle("job-a", app, false, false)
+	settle("job-b", app, true, true)
+	if !exists(filepath.Join(own, repocache.ActionsDir, "old")) || v.e.cache.Size(app) == 0 {
+		t.Fatal("a promotion lost the Actions cache or left the repo unmeasured")
+	}
+	settle("job-c", core.CacheRepo{Forge: "github", Repo: "acme/other"}, true, false)
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	*hold = func() { close(entered); <-release }
+	go func() { done <- v.e.Start(ctx, copySpec("job-e", "acme/app")) }()
+	<-entered
+	settle("job-d", app, true, false)
+	close(release)
+	must(t, <-done)
+	*hold = nil
+	must(t, v.e.Start(ctx, cachedSpec("job-direct", "", "acme/app")))
+	must(t, v.e.Start(ctx, copySpec("job-f", "acme/app")))
+	settle("job-f", app, true, false)
 }
