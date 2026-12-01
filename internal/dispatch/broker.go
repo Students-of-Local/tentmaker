@@ -120,7 +120,7 @@ type infoCache struct {
 	err string
 	why string // refusal, "" = allowed
 	// noForks: a private repo whose fork PR workflows are off, so no fork
-	// job can reach a runner registered to it (see cacheSafe).
+	// job can reach a runner registered to it (see runnerCacheSafeLocked).
 	noForks bool
 	// defaultBranch is the repo's, for the Actions cache (actionsOffer).
 	defaultBranch string
@@ -743,9 +743,11 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 		drop("grant", fmt.Errorf("no forge named %q", rec.Forge))
 		return core.WorkOffer{}, false
 	}
-	cache, actions := b.cacheSafe(rec), b.actionsOffer(rec)
+	actions := b.actionsOffer(rec)
+	// One read of the repo's settings for both, so they never both hold.
 	b.mu.Lock()
-	cacheCopy := rec.Lend == "" && b.copyEligibleLocked(b.repoLocked(rec.Forge, rec.Repo), rec.Job)
+	cache := b.runnerCacheSafeLocked(rec.Forge, rec.Repo, rec.Job)
+	cacheCopy := !cache && rec.Lend == "" && b.copyEligibleLocked(b.repoLocked(rec.Forge, rec.Repo), rec.Job)
 	b.mu.Unlock()
 	if rec.Lend == core.TrustPublic {
 		cache, actions = false, nil
@@ -817,18 +819,12 @@ func (b *Broker) actionsOffer(rec *grantRec) *core.ActionsOffer {
 	return off
 }
 
-// cacheSafe says whether a runner job may use its repo's persistent cache.
-// A JIT runner takes whichever queued job matches its labels, not only the
-// one it was granted for, so the job's own FromFork isn't enough: only a
-// private repo with fork PR workflows off (the forge runs no fork job at
-// all) is safe. The forge's answer is at most repoInfoTTL old, like the
-// public-repo refusal it comes with.
-func (b *Broker) cacheSafe(rec *grantRec) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.runnerCacheSafeLocked(rec.Forge, rec.Repo, rec.Job)
-}
-
+// runnerCacheSafeLocked says whether a runner job may use its repo's
+// persistent cache. A JIT runner takes whichever queued job matches its
+// labels, not only the one it was granted for, so the job's own FromFork
+// isn't enough: only a private repo with fork PR workflows off (the forge
+// runs no fork job at all) is safe. The forge's answer is at most
+// repoInfoTTL old, like the public-repo refusal it comes with.
 func (b *Broker) runnerCacheSafeLocked(forge, repo string, j core.Job) bool {
 	if j.FromFork {
 		return false
@@ -991,9 +987,9 @@ func (b *Broker) lendRepoRefusalLocked(r *repoState, l core.Lend) string {
 
 // lendJobRefusalLocked says why a device lent with l may not be granted a
 // runner for queued job j of repo r, or "". trusted: what an owner's device
-// may get, and only when no fork can reach the runner (cacheSafe), never a
-// pull_request_target job. public: only a fork's pull_request job, which no
-// owner's device ever gets.
+// may get, and only when no fork can reach the runner
+// (runnerCacheSafeLocked), never a pull_request_target job. public: only a
+// fork's pull_request job, which no owner's device ever gets.
 func (b *Broker) lendJobRefusalLocked(r *repoState, j core.Job, l core.Lend, now time.Time) string {
 	switch l.Trust {
 	case core.TrustTrusted:
@@ -1629,9 +1625,7 @@ func (b *Broker) forkCaught(ctx context.Context, f core.Forge, rec *grantRec, r 
 }
 
 func (b *Broker) removeIdle(ctx context.Context, f core.Forge, rec *grantRec, r grantRec, why string) {
-	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-	err := f.DeleteRunner(fctx, r.Repo, r.RunnerID)
-	cancel()
+	unused, err := deleteIdle(ctx, f, r)
 	if err != nil {
 		// The forge refuses to delete a runner that just took a job; the
 		// next check sees it busy.
@@ -1640,10 +1634,25 @@ func (b *Broker) removeIdle(ctx context.Context, f core.Forge, rec *grantRec, r 
 	}
 	b.log.Info("idle runner removed", "runner", r.Name, "device", r.Device, "repo", r.Repo, "why", why)
 	b.mu.Lock()
-	rec.Unused = true
+	rec.Unused = unused
 	b.stopLocked(rec)
 	b.mu.Unlock()
 	b.release(&r)
+}
+
+// deleteIdle deletes runner r, which the broker saw idle. unused is true
+// only when a core.RunnerRemover proved in the same call that it took no
+// job; otherwise the runner is deleted as before (a missing one is fine)
+// and nothing vouches for it.
+func deleteIdle(ctx context.Context, f core.Forge, r grantRec) (unused bool, err error) {
+	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	defer cancel()
+	if rr, ok := f.(core.RunnerRemover); ok {
+		if unused, err = rr.RemoveIdleRunner(fctx, r.Repo, r.RunnerID); err != nil || unused {
+			return unused, err
+		}
+	}
+	return false, f.DeleteRunner(fctx, r.Repo, r.RunnerID)
 }
 
 func (b *Broker) tryDelete(ctx context.Context, f core.Forge, r grantRec) {
@@ -1687,9 +1696,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 	}
 	switch {
 	case st.Exists && !st.Busy:
-		fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-		err := f.DeleteRunner(fctx, r.Repo, r.RunnerID)
-		cancel()
+		unused, err := deleteIdle(ctx, f, r)
 		if err != nil {
 			b.noteErr(r.Repo, "delete unused runner", err)
 			if now.Sub(r.EndedAt) >= identifyTimeout {
@@ -1700,7 +1707,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		b.log.Info("runner ended without taking a job", "runner", r.Name, "device", r.Device, "repo", r.Repo)
 		b.release(&r)
 		b.mu.Lock()
-		rec.Unused = true
+		rec.Unused = unused
 		b.mu.Unlock()
 		settle()
 	case st.Exists && st.Busy:

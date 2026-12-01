@@ -209,7 +209,7 @@ func TestEndedRunnerClearedAfterVerdict(t *testing.T) {
 }
 
 // A runner the forge deleted unused, idle past its TTL or ended without a
-// job, is cleared: it ran nothing.
+// job, is cleared: the forge showed it online and idle as it deleted it.
 func TestIdleRemovedRunnerIsCleared(t *testing.T) {
 	r := copyRig(t)
 	ja, jb := r.addJob(repoPub), r.addJob(repoPub)
@@ -219,6 +219,8 @@ func TestIdleRemovedRunnerIsCleared(t *testing.T) {
 	resp := r.work("alpha", 2, nil, nil, nil)
 	idle, quit := offerOf(t, resp, ja.ID).Grant.RunnerName, offerOf(t, resp, jb.ID).Grant.RunnerName
 	r.work("alpha", 0, nil, []string{idle, quit}, nil)
+	r.forge.SetOnline(idle, true)
+	r.forge.SetOnline(quit, true)
 	// Another pool's runners win the race for both jobs.
 	r.forge.SetJobStatus(repoPub, ja.ID, "in_progress")
 	r.forge.SetJobStatus(repoPub, jb.ID, "in_progress")
@@ -278,5 +280,112 @@ func TestLentRunnerIsNeverTrusted(t *testing.T) {
 	}
 	if got := work(0, nil, []string{name}).Cleared; len(got) != 0 {
 		t.Fatalf("cleared %v, want none on a lent device", got)
+	}
+}
+
+// A runner that takes a fork's job between the broker's idle read and its
+// delete is never cleared, whether it finished the job (the delete finds
+// it gone) or still runs it (the delete is refused and the next check
+// catches the fork).
+func TestRunnerThatTookAForkJobIsNotCleared(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		ended   bool // the worker reported it ended: the verdict deletes it
+		finish  bool
+		catches bool // the fork is caught and the device quarantined
+	}{
+		{"idle removal, fork job finished", false, true, false},
+		{"idle removal, fork job running", false, false, true},
+		{"verdict, fork job finished", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := copyRig(t)
+			j := r.addJob(repoPub)
+			if err := r.broker.Tick(bg); err != nil {
+				t.Fatal(err)
+			}
+			name := offerOf(t, r.work("alpha", 1, nil, nil, nil), j.ID).Grant.RunnerName
+			r.work("alpha", 0, nil, []string{name}, nil)
+			r.forge.SetOnline(name, true)
+			r.forge.SetJobStatus(repoPub, j.ID, "in_progress")
+			fork := r.addJob(repoPub, func(j *core.Job) { j.FromFork, j.Event = true, core.EventPullRequest })
+			took := false
+			r.forge.OnRemoveIdle(func(n string) {
+				if n != name || took {
+					return
+				}
+				took = true
+				if err := r.forge.Take(n, fork.ID); err != nil {
+					t.Error(err)
+				}
+				if tc.finish {
+					r.forge.Finish(n)
+				}
+			})
+			running, ended := []string{name}, []string(nil)
+			if tc.ended {
+				running, ended = nil, []string{name}
+			}
+			r.work("alpha", 0, nil, running, ended)
+			var resp core.WorkResponse
+			for i := 0; i < 30; i++ {
+				r.clk.Add(5 * time.Second)
+				if err := r.broker.Tick(bg); err != nil {
+					t.Fatal(err)
+				}
+				resp = r.work("alpha", 0, nil, running, nil)
+				if tc.ended || slices.Contains(resp.Stop, name) {
+					break
+				}
+			}
+			if !took {
+				t.Fatal("the broker never deleted the runner")
+			}
+			if !tc.ended {
+				if !slices.Contains(resp.Stop, name) {
+					t.Fatalf("%s was never stopped", name)
+				}
+				resp = r.work("alpha", 0, nil, nil, []string{name})
+			}
+			if len(resp.Cleared) != 0 {
+				t.Fatalf("cleared %v after a fork job ran on %s", resp.Cleared, name)
+			}
+			if n := len(r.broker.Status().Runners); n != 0 {
+				t.Fatalf("broker still tracks %d runners", n)
+			}
+			if q := r.device("alpha").Quarantined; q != tc.catches {
+				t.Fatalf("quarantined %v, want %v", q, tc.catches)
+			}
+		})
+	}
+}
+
+// No offer carries both the cache and a copy of it, whatever the repo's
+// settings, its opt-out, the job or the device.
+func TestOfferNeverHasBothCaches(t *testing.T) {
+	for _, info := range []core.RepoInfo{{ForkPolicy: "off"}, {ForkPolicy: "approve_all"}, {Public: true, ForkPolicy: "off"},
+		{Public: true, ForkPolicy: "approve_all"}} {
+		for _, opt := range []bool{false, true} {
+			for _, lend := range []string{"", core.TrustTrusted} {
+				repo := pubRepo()
+				repo.NoCacheCopy = opt
+				r := newRig(t, repo)
+				info.Repo, info.DefaultBranch = repoPub, "main"
+				r.forge.SetRepo(info)
+				j := r.addJob(repoPub)
+				if err := r.broker.Tick(bg); err != nil {
+					t.Fatal(err)
+				}
+				r.broker.mu.Lock()
+				rec := &grantRec{Name: r.broker.newNameLocked("alpha"), Kind: core.KindRunner, Device: "alpha", Lend: lend,
+					Forge: "github", Repo: repoPub, Job: j, Platform: linuxX64, Labels: j.Labels, Granted: r.clk.Now(), pending: true}
+				r.broker.grants[rec.Name] = rec
+				r.broker.mu.Unlock()
+				o, ok := r.broker.realize(bg, core.WorkRequest{Device: "alpha"}, rec, r.clk.Now())
+				if !ok || (o.Cache && o.CacheCopy) {
+					t.Fatalf("%+v opt-out %v lend %q: ok %v Cache %v CacheCopy %v", info, opt, lend, ok, o.Cache, o.CacheCopy)
+				}
+			}
+		}
 	}
 }
