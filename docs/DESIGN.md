@@ -831,6 +831,17 @@ ago): a JIT runner takes whichever queued job matches its labels, so the granted
 `FromFork` proves nothing about the job it runs. The worker sets `ExecSpec.Cache` (forge and repo)
 only from an offer with the flag and a job that isn't from a fork; an older broker never sets it.
 
+`WorkOffer.CacheCopy`, never set with `Cache`, offers a private copy of the repo's cache instead
+(copy mode; the worker doesn't use it yet and runs the job cold). The broker sets it on a runner
+job that isn't cache-safe and isn't from a fork, of a repo whose settings it read and that doesn't
+set `no_cache_copy`, granted to an owner's device, never a lent one. A device holding copies sends
+`OnlyRepo` with `Copy` set and gets only that repo's copy jobs, never a direct or check job of it.
+A copy goes back only when the broker vouched for every runner beside it: `RunnerJob.Trusted` in
+`Confirm` (identified, not a fork's job, not lent) while the runner runs, and after it ended
+`WorkResponse.Cleared`, the device's runners settled as harmless (identified that way, or deleted
+unused: `grantRec.Unused`). The broker keeps each cleared name in broker.json
+(`deviceRec.Cleared`, at most 512) and resends it for 10 minutes.
+
 `WorkOffer.Actions` marks a runner offer from github.com (the forge kind is `github` and its API is
 api.github.com) and carries the repo's default branch. The worker grants such a job the Actions
 cache (`WorkerOptions.ActionsCache`, an `ActionsCache` interface) only when the service is

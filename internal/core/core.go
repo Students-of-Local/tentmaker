@@ -273,7 +273,9 @@ type ExecSpec struct {
 	TestWorkers int
 	// Cache names the repo whose persistent build cache the job may use,
 	// or is zero for none. The worker sets it only from an offer the broker
-	// marked cache-safe (WorkOffer.Cache), so no fork job ever sees one.
+	// marked cache-safe (WorkOffer.Cache), so no fork job ever sees one, or
+	// with Cache.Copy from one marked WorkOffer.CacheCopy: the job then gets
+	// a private copy, never the repo's own folder.
 	Cache CacheRepo
 	// ActionsCache is the base URL of the device's GitHub Actions cache
 	// service (http://127.0.0.1:7436/) for a runner job the worker
@@ -311,6 +313,19 @@ type CacheRepo struct {
 	Forge string `json:"forge"`
 	Repo  string `json:"repo"`
 	Job   string `json:"job,omitempty"`
+	// Copy says the job gets a private copy of the repo's cache, promoted
+	// back only once the broker vouched for every job beside it
+	// (WorkOffer.CacheCopy). IsZero and repocache.Key ignore it.
+	Copy bool `json:"copy,omitempty"`
+}
+
+// CacheCopier is an executor that can give a job a private copy of its
+// repo's cache (ExecSpec.Cache.Copy) and later promote it or throw it away.
+type CacheCopier interface {
+	CopiesCaches() bool
+	// SettleCopy promotes or discards exited job name's copy of repo's
+	// cache; a missing copy is not an error.
+	SettleCopy(ctx context.Context, name string, repo CacheRepo, promote bool) error
 }
 
 // IsZero reports whether no cache is named.
@@ -609,7 +624,8 @@ type WorkRequest struct {
 	// as one user and can reach the others through /proc, so the device
 	// takes only that repo's cache-safe jobs until the reset. A broker
 	// offers nothing else (an older one that does gets its offers
-	// declined).
+	// declined). With OnlyRepo.Copy the device holds copies of the repo's
+	// cache instead, and takes only the repo's WorkOffer.CacheCopy jobs.
 	OnlyRepo *CacheRepo `json:"only_repo,omitempty"`
 	// Kept names repos (forge and owner/name) with a failed job's sandbox
 	// kept on the device for debugging; it takes no job of them until the
@@ -635,6 +651,14 @@ type WorkOffer struct {
 	// mode only when the forge runs no fork PR workflows for the repo. An
 	// older broker never sets it, so its jobs get no cache.
 	Cache bool `json:"cache,omitempty"`
+	// CacheCopy, never set with Cache, says the worker may give the job a
+	// private copy of the repo's cache: a runner job not from a fork, of a
+	// repo whose forks could reach the runner, on an owner's device, and the
+	// repo doesn't set no_cache_copy. The copy goes back only once the broker
+	// vouched for every runner beside it (RunnerJob.Trusted,
+	// WorkResponse.Cleared). An older broker never sets it and an older
+	// worker ignores it, so the job runs cold.
+	CacheCopy bool `json:"cache_copy,omitempty"`
 	// Drain asks the worker to run this cache-safe job without the cache:
 	// the broker skipped another repo's job for the device's OnlyRepo, and
 	// that job gets in once the device holds no cache.
@@ -675,6 +699,11 @@ type WorkResponse struct {
 	// grant to it (actionscache.Binding.Confirm); until then the grant may
 	// not write.
 	Confirm []RunnerJob `json:"confirm,omitempty"`
+	// Cleared names this device's runners that ended and that the broker
+	// settled as harmless: it identified the job as one of its own repo's
+	// not from a fork, on an owner's device, or the runner took no job. The
+	// broker sends each name with every response for 10 minutes.
+	Cleared []string `json:"cleared,omitempty"`
 }
 
 // RunnerJob is the job a runner took, as the forge reports it.
@@ -682,6 +711,9 @@ type RunnerJob struct {
 	Runner     string `json:"runner"`
 	Event      string `json:"event"`
 	HeadBranch string `json:"head_branch"`
+	// Trusted says the job is the repo's own, not from a fork, and the
+	// device is the owner's, not lent.
+	Trusted bool `json:"trusted,omitempty"`
 }
 
 // WorkSource hands out work: the local broker, or a remote one over the mesh.
