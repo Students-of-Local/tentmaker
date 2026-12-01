@@ -678,6 +678,18 @@ func (s *Store) ensureOwnDir(dir string) error {
 // now could swap the folder out from under it.
 var ErrCopyBusy = errors.New("another copy of the repo is being taken")
 
+// ErrRepoBusy means a job on the host has the repo's folder mounted, so a
+// promotion now would delete the folder under it.
+var ErrRepoBusy = errors.New("a job on the host is using the repo's folder")
+
+// ErrCopyMismatch means runner name's copy was not taken from this repo, or
+// its record is gone.
+var ErrCopyMismatch = errors.New("the copy was not taken from this repo")
+
+// keyFile records which repo a copy was taken from. It sits beside the copy
+// in the root-owned .copies, out of the job's reach.
+func keyFile(cp string) string { return cp + ".key" }
+
 // ErrNoRoom means a copy would leave less than MinFree bytes free.
 var ErrNoRoom = errors.New("not enough free disk for a copy of the repo cache")
 
@@ -692,8 +704,9 @@ func (s *Store) CopyPath(name string) (string, error) {
 // Copy copies repo c's folder, all but its Actions cache, to runner name's
 // copy, hands the copy to uid:gid with mode 0700, marks the repo used now
 // and returns the copy. Copies taken at the same time see the same
-// snapshot. A failed copy leaves nothing behind. Call it after the job is
-// registered with InUse.
+// snapshot. A failed copy leaves nothing behind, not even an earlier copy
+// with this name. A job that runs on a copy is not registered with InUse:
+// InUse names jobs that mount the repo's own folder.
 func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gid int) (string, error) {
 	if !s.Enabled() {
 		return "", errors.New("the repo cache is off")
@@ -714,6 +727,10 @@ func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gi
 	need, err := s.startCopyLocked(c, k, shared)
 	s.mu.Unlock()
 	if err != nil {
+		if ok, cerr := s.checkCopies(); ok && cerr == nil {
+			_ = os.Remove(keyFile(dst))
+			_ = os.RemoveAll(dst)
+		}
 		return "", fmt.Errorf("repo cache: %w", err)
 	}
 	defer func() {
@@ -724,6 +741,12 @@ func (s *Store) Copy(ctx context.Context, c core.CacheRepo, name string, uid, gi
 		s.mu.Unlock()
 	}()
 	if err := s.copyInto(ctx, shared, dst, need, uid, gid); err != nil {
+		_ = os.Remove(keyFile(dst))
+		_ = os.RemoveAll(dst)
+		return "", fmt.Errorf("repo cache: %w", err)
+	}
+	if err := os.WriteFile(keyFile(dst), []byte(k), 0o600); err != nil {
+		_ = os.Remove(keyFile(dst))
 		_ = os.RemoveAll(dst)
 		return "", fmt.Errorf("repo cache: %w", err)
 	}
@@ -770,6 +793,9 @@ func (s *Store) copyInto(ctx context.Context, shared, dst string, need int64, ui
 		return fmt.Errorf("%w: %d bytes free, the copy needs %d and %d must stay free", ErrNoRoom, free, need, s.o.MinFree)
 	}
 	// A leftover with this name is from an earlier job; it goes.
+	if err := os.Remove(keyFile(dst)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	if err := os.RemoveAll(dst); err != nil {
 		return err
 	}
@@ -804,7 +830,9 @@ func (s *Store) copyInto(ctx context.Context, shared, dst string, need int64, ui
 // deleted. The swap is one step where the platform has it, and two renames
 // under the store's lock where it doesn't. The last promotion wins; nothing
 // is merged. It returns ErrCopyBusy while another copy of the repo is
-// being taken.
+// being taken, ErrRepoBusy while InUse names the repo (drop the promoting
+// job from InUse first), and ErrCopyMismatch when the copy was not taken
+// from repo c.
 func (s *Store) Promote(c core.CacheRepo, name string) error {
 	if !s.Enabled() {
 		return errors.New("the repo cache is off")
@@ -847,10 +875,23 @@ func (s *Store) promoteLocked(k, shared, cp string) (string, error) {
 	if s.copying[k] > 0 {
 		return "", ErrCopyBusy
 	}
+	inUse, err := s.o.InUse()
+	if err != nil {
+		return "", err
+	}
+	if inUse[k] {
+		return "", ErrRepoBusy
+	}
 	if err := s.ensureRoot(); err != nil {
 		return "", err
 	}
 	if _, err := s.checkCopies(); err != nil {
+		return "", err
+	}
+	if b, err := os.ReadFile(keyFile(cp)); err != nil || string(b) != k {
+		return "", ErrCopyMismatch
+	}
+	if err := os.Remove(keyFile(cp)); err != nil {
 		return "", err
 	}
 	if fi, err := os.Lstat(cp); err != nil {
@@ -938,7 +979,7 @@ func (s *Store) DropCopy(name string) error {
 	if ok, err := s.checkCopies(); err != nil || !ok {
 		return err
 	}
-	for _, p := range []string{cp, cp + ".old"} {
+	for _, p := range []string{keyFile(cp), cp, cp + ".old"} {
 		if err := os.RemoveAll(p); err != nil {
 			return fmt.Errorf("repo cache: drop copy: %w", err)
 		}

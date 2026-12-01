@@ -26,6 +26,9 @@ func copyTree(_ context.Context, srcs []string, dst string) error {
 
 func copyStore(t *testing.T, max int64, inUse func() (map[string]bool, error)) (*Store, string) {
 	t.Helper()
+	if inUse == nil {
+		inUse = func() (map[string]bool, error) { return map[string]bool{}, nil }
+	}
 	s, root := newStore(t, max, inUse)
 	s.o.CopyTree = copyTree
 	s.o.FreeDisk = func(string) (int64, error) { return 1 << 40, nil }
@@ -328,5 +331,105 @@ func TestDropCopiesRemovesOrphans(t *testing.T) {
 	}
 	if !exists(filepath.Join(shared, "base")) {
 		t.Fatal("DropCopies touched the repo's folder")
+	}
+}
+
+func TestPromoteRefusedWhileRepoInUse(t *testing.T) {
+	c := repo("acme/app")
+	k, err := Key(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var busy bool
+	var inUseErr error
+	s, _ := copyStore(t, 1<<30, func() (map[string]bool, error) {
+		return map[string]bool{k: busy}, inUseErr
+	})
+	shared, err := s.Prepare(c, os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(shared, "live"), "a trusted job builds here")
+	cp, err := s.Copy(context.Background(), c, "runner-a", os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cp, "copied"), "copy")
+	busy = true
+	if err := s.Promote(c, "runner-a"); !errors.Is(err, ErrRepoBusy) {
+		t.Fatalf("Promote while a job mounts the folder: %v, want ErrRepoBusy", err)
+	}
+	busy, inUseErr = false, errors.New("no job list")
+	if err := s.Promote(c, "runner-a"); err == nil {
+		t.Fatal("Promote went ahead without knowing which repos are in use")
+	}
+	if !exists(filepath.Join(shared, "live")) || exists(filepath.Join(shared, "copied")) {
+		t.Fatal("a refused promotion changed the repo's folder")
+	}
+	inUseErr = nil
+	if err := s.Promote(c, "runner-a"); err != nil {
+		t.Fatalf("Promote once the job is gone: %v", err)
+	}
+	if !exists(filepath.Join(shared, "copied")) {
+		t.Fatal("the copy was not promoted")
+	}
+}
+
+func TestPromoteRefusesCopyOfAnotherRepo(t *testing.T) {
+	s, root := copyStore(t, 1<<30, nil)
+	a, b := repo("acme/app"), repo("evil/fork")
+	shared, err := s.Prepare(a, os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(shared, "good"), "good")
+	cp, err := s.Copy(context.Background(), b, "runner-1", os.Getuid(), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cp, "poison"), "poison")
+	if err := s.Promote(a, "runner-1"); !errors.Is(err, ErrCopyMismatch) {
+		t.Fatalf("Promote of another repo's copy: %v, want ErrCopyMismatch", err)
+	}
+	// A copy left with no record, as after a crash, is refused too.
+	orphan := filepath.Join(root, copiesName, "runner-2")
+	write(t, filepath.Join(orphan, "poison"), "poison")
+	if err := s.Promote(a, "runner-2"); !errors.Is(err, ErrCopyMismatch) {
+		t.Fatalf("Promote of a copy with no record: %v, want ErrCopyMismatch", err)
+	}
+	if exists(filepath.Join(shared, "poison")) || !exists(filepath.Join(shared, "good")) {
+		t.Fatal("a refused promotion changed the repo's folder")
+	}
+}
+
+func TestFailedCopyClearsEarlierCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		breakIt func(s *Store, root string)
+	}{
+		{name: "no room", breakIt: func(s *Store, _ string) {
+			s.o.FreeDisk = func(string) (int64, error) { return 0, nil }
+		}},
+		{name: "repo folder is a file", breakIt: func(_ *Store, root string) {
+			k, _ := Key(repo("acme/app"))
+			write(t, filepath.Join(root, k), "not a folder")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, root := copyStore(t, 1<<30, nil)
+			s.o.MinFree = 1
+			cp, err := s.Copy(context.Background(), repo("evil/fork"), "runner-1", os.Getuid(), os.Getgid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(cp, "poison"), "poison")
+			tc.breakIt(s, root)
+			if _, err := s.Copy(context.Background(), repo("acme/app"), "runner-1", os.Getuid(), os.Getgid()); err == nil {
+				t.Fatal("Copy succeeded")
+			}
+			if exists(cp) || exists(keyFile(cp)) {
+				t.Fatal("a failed copy left the earlier copy or its record behind")
+			}
+		})
 	}
 }
