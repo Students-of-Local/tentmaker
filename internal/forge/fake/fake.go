@@ -27,6 +27,7 @@ const (
 	MJobByID        = "JobByID"
 	MRunningJobs    = "RunningJobs"
 	MDeleteRunner   = "DeleteRunner"
+	MRemoveIdle     = "RemoveIdleRunner"
 	MCancelRun      = "CancelRun"
 	MRerunFailed    = "RerunFailed"
 	MPendingCommits = "PendingCommits"
@@ -89,7 +90,10 @@ type Forge struct {
 	token    string
 
 	likeGitHub bool // Runner never reports a busy runner's JobID
-	reports    map[errKey]report
+	// beforeRemove runs in RemoveIdleRunner between its read and its
+	// delete, without the lock (OnRemoveIdle).
+	beforeRemove func(name string)
+	reports      map[errKey]report
 }
 
 type report struct {
@@ -101,6 +105,8 @@ var (
 	_ core.Forge       = (*Forge)(nil)
 	_ core.StatusForge = (*Forge)(nil)
 	_ core.JobReporter = (*Forge)(nil)
+
+	_ core.RunnerRemover = (*Forge)(nil)
 )
 
 // New returns a fake forge called name. now may be nil (time.Now).
@@ -644,6 +650,58 @@ func (f *Forge) DeleteRunner(ctx context.Context, repo string, runnerID int64) e
 	delete(f.runners[repo], runnerID)
 	f.deleted[repo] = append(f.deleted[repo], runnerID)
 	return nil
+}
+
+// SetOnline marks the named runner online, as a started runner that
+// reached the forge is; a fake runner is offline until then or until it
+// takes a job.
+func (f *Forge) SetOnline(name string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.byName(name); r != nil {
+		r.Online = on
+	}
+}
+
+// OnRemoveIdle sets a hook RemoveIdleRunner calls between its read and its
+// delete, so a test can make the runner take a job in that window.
+func (f *Forge) OnRemoveIdle(h func(name string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.beforeRemove = h
+}
+
+// RemoveIdleRunner implements core.RunnerRemover like GitHub: a missing,
+// offline or busy runner gives false; one that turned busy before the
+// delete gives ErrBusy, and one gone by then gives false.
+func (f *Forge) RemoveIdleRunner(ctx context.Context, repo string, runnerID int64) (bool, error) {
+	f.mu.Lock()
+	if err := f.call(MRemoveIdle, repo); err != nil {
+		f.mu.Unlock()
+		return false, err
+	}
+	r := f.runners[repo][runnerID]
+	if r == nil || !r.Online || r.Busy {
+		f.mu.Unlock()
+		return false, nil
+	}
+	name, hook := r.Name, f.beforeRemove
+	f.mu.Unlock()
+	if hook != nil {
+		hook(name)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r = f.runners[repo][runnerID]
+	if r == nil {
+		return false, nil
+	}
+	if r.Busy {
+		return false, ErrBusy
+	}
+	delete(f.runners[repo], runnerID)
+	f.deleted[repo] = append(f.deleted[repo], runnerID)
+	return true, nil
 }
 
 // CancelRun implements core.Forge: every job of the run is completed.
