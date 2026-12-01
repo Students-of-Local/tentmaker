@@ -389,6 +389,7 @@ func TestJobByID(t *testing.T) {
 func TestRunningJobs(t *testing.T) {
 	h := newHarness(t)
 	h.f.json("GET", inProgressURI, 200, runList(mkRun(7, "acme/app", t0, "u")))
+	h.f.json("GET", queuedURI, 200, runList(mkRun(7, "acme/app", t0, "u")))
 	h.f.json("GET", jobsURI(7), 200, jobList(mkJob(70, 7, "in_progress", t0), mkJob(71, 7, "queued", t0), mkJob(72, 7, "completed", t0)))
 	got, err := h.c.RunningJobs(context.Background(), "acme/app")
 	if err != nil || len(got) != 1 || got[0].ID != 70 {
@@ -403,6 +404,7 @@ func TestJobsNameTheirRunner(t *testing.T) {
 	running := mkJob(70, 7, "in_progress", t0)
 	running["runner_id"], running["runner_name"] = 4242, "tm-box-1"
 	h.f.json("GET", inProgressURI, 200, runList(mkRun(7, "acme/app", t0, "u")))
+	h.f.json("GET", queuedURI, 200, runList())
 	h.f.json("GET", jobsURI(7), 200, jobList(running))
 	h.f.json("GET", "/repos/acme/app/actions/jobs/70", 200, running)
 	h.f.json("GET", "/repos/acme/app/actions/runs/7", 200, mkRun(7, "acme/app", t0, "u"))
@@ -413,6 +415,23 @@ func TestJobsNameTheirRunner(t *testing.T) {
 	j, err := h.c.JobByID(context.Background(), "acme/app", 70)
 	if err != nil || j.RunnerID != 4242 || j.RunnerName != "tm-box-1" {
 		t.Fatalf("JobByID = %+v, %v", j, err)
+	}
+}
+
+// A run stays "queued" while a hosted job of it waits for a runner GitHub
+// can't place, though its pool jobs already run. RunningJobs listed only
+// in-progress runs, so the broker found no job naming its busy runners and
+// stopped them 30 s in (Students-of-Local/localstudio-plugin run 46670208294).
+func TestRunningJobsInAQueuedRun(t *testing.T) {
+	h := newHarness(t)
+	running := mkJob(70, 7, "in_progress", t0, "self-hosted", "tentmaker")
+	running["runner_id"], running["runner_name"] = 21, "tm-box-1"
+	h.f.json("GET", inProgressURI, 200, runList())
+	h.f.json("GET", queuedURI, 200, runList(mkRun(7, "acme/app", t0, "u")))
+	h.f.json("GET", jobsURI(7), 200, jobList(running, mkJob(71, 7, "queued", t0, "macos-26")))
+	got, err := h.c.RunningJobs(context.Background(), "acme/app")
+	if err != nil || len(got) != 1 || got[0].ID != 70 || got[0].RunnerID != 21 {
+		t.Fatalf("RunningJobs = %+v, %v", got, err)
 	}
 }
 
