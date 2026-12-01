@@ -160,6 +160,9 @@ type jobRec struct {
 	// "" if none; Cached says it got that cache. See cacheDecisionLocked.
 	Trust  string `json:"trust,omitempty"`
 	Cached bool   `json:"cached,omitempty"`
+	// Copy says the cache it got is a private copy (core.CacheRepo.Copy),
+	// thrown away when the job ends (discardCopy).
+	Copy bool `json:"copy,omitempty"`
 	// Actions is the job's Actions cache grant (actions.go), nil for none.
 	Actions *actionsRec `json:"actions,omitempty"`
 	// KeptUntil is set when the job failed and its sandbox is kept for
@@ -507,6 +510,9 @@ func (w *Worker) finish(ctx context.Context, e *execInfo, j *jobRec, why string)
 		r.Runner, r.Repo = j.Name, j.Repo
 		res = &r
 	}
+	if j.Copy && e != nil {
+		w.discardCopy(ctx, e, j, why)
+	}
 	// The job's folder goes with Clean: read its log and use first. The
 	// record is kept after the worker's lock is released (defers run last
 	// in, first out).
@@ -563,6 +569,30 @@ func (w *Worker) finish(ctx context.Context, e *execInfo, j *jobRec, why string)
 	}
 	w.endedLocked(j, res)
 	w.holdActionsLocked()
+}
+
+// discardCopy throws away the private cache copy of copy job j, which has
+// ended. It runs before the job's sandbox may be kept, so a kept sandbox
+// never holds a copy. This worker never promotes a copy back: the job read
+// a warm cache, and what it wrote goes. A copy left behind (the discard
+// failed, the executor is gone) is dropped by the next reset.
+func (w *Worker) discardCopy(ctx context.Context, e *execInfo, j *jobRec, why string) {
+	cc, ok := e.ex.(core.CacheCopier)
+	if !ok {
+		return
+	}
+	reason := "copies are not promoted yet"
+	if why != "" {
+		reason = "the job was stopped: " + why
+	}
+	sctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	err := cc.SettleCopy(sctx, j.Name, core.CacheRepo{Forge: j.Forge, Repo: j.Repo, Copy: true}, false)
+	cancel()
+	if err != nil {
+		w.log.Warn("cache copy not discarded; the next reset drops it", "runner", j.Name, "repo", j.Repo, "error", err)
+		return
+	}
+	w.log.Info("cache copy discarded", "runner", j.Name, "repo", j.Repo, "why", reason)
 }
 
 func (w *Worker) reportLocked(source string) *report {
@@ -1111,6 +1141,7 @@ func (w *Worker) start(ctx context.Context, src core.WorkSource, off core.WorkOf
 			w.decline(source, off, why)
 			return false
 		}
+		off.CacheCopy = false // copies are for the owner's own devices
 		if lend.Trust != core.TrustOwner && lend.Trust != core.TrustTrusted {
 			off.Cache, off.Actions = false, nil
 		}
@@ -1182,9 +1213,9 @@ func (w *Worker) start(ctx context.Context, src core.WorkSource, off core.WorkOf
 		w.decline(source, off, "a job holding another repo's cache runs here")
 		return false
 	}
-	spec.Cache, rec.Trust, rec.Cached = c, trustKey(offerCache(off)), !c.IsZero()
+	spec.Cache, rec.Trust, rec.Cached, rec.Copy = c, trustKey(offerCache(off)), !c.IsZero(), c.Copy
 	if rec.Cached {
-		w.st.Held = &core.CacheRepo{Forge: c.Forge, Repo: c.Repo}
+		w.st.Held = &core.CacheRepo{Forge: c.Forge, Repo: c.Repo, Copy: c.Copy}
 	}
 	rec.Slot = w.freeSlotLocked()
 	w.limitActionsLocked(rec.Trust)
@@ -1575,12 +1606,18 @@ func sourceLend(s core.WorkSource) *core.Lend {
 	return nil
 }
 
-// trustKey names the repo a cache is for, "" for none.
+// trustKey names the repo a cache is for, "" for none. A copy's key differs
+// from the repo's own, so copy and direct jobs of one repo never share a
+// device between resets.
 func trustKey(c core.CacheRepo) string {
 	if c.IsZero() {
 		return ""
 	}
-	return c.Forge + "\x00" + strings.ToLower(c.Repo)
+	k := c.Forge + "\x00" + strings.ToLower(c.Repo)
+	if c.Copy {
+		k += "\x00copy"
+	}
+	return k
 }
 
 // cachedRepoLocked is the repo whose cache the device holds, or nil: a
@@ -1591,7 +1628,7 @@ func (w *Worker) cachedRepoLocked() *core.CacheRepo {
 		return c
 	}
 	if h := w.st.Held; h != nil {
-		return &core.CacheRepo{Forge: h.Forge, Repo: h.Repo}
+		return &core.CacheRepo{Forge: h.Forge, Repo: h.Repo, Copy: h.Copy}
 	}
 	return nil
 }
@@ -1601,7 +1638,7 @@ func (w *Worker) cachedRepoLocked() *core.CacheRepo {
 func (w *Worker) runningCacheLocked() *core.CacheRepo {
 	for _, j := range w.st.Jobs {
 		if j.Cached && !j.kept() {
-			return &core.CacheRepo{Forge: j.Forge, Repo: j.Repo}
+			return &core.CacheRepo{Forge: j.Forge, Repo: j.Repo, Copy: j.Copy}
 		}
 	}
 	return nil
@@ -1617,6 +1654,8 @@ func (w *Worker) runningCacheLocked() *core.CacheRepo {
 //   - A job gets R's cache only when it is vouched safe for R, its
 //     executor keeps repo caches, the broker didn't ask it to drain, and
 //     every job already on the device is vouched safe for R.
+//   - A copy (WorkOffer.CacheCopy) is held under its own trust key, and
+//     goes only to an executor that is a core.CacheCopier making copies.
 func (w *Worker) cacheDecisionLocked(e *execInfo, off core.WorkOffer) (core.CacheRepo, bool) {
 	t := offerCache(off)
 	tk := trustKey(t)
@@ -1625,6 +1664,9 @@ func (w *Worker) cacheDecisionLocked(e *execInfo, off core.WorkOffer) (core.Cach
 	}
 	rc, caches := e.ex.(core.RepoCacher)
 	if tk == "" || off.Drain || !caches || !rc.CachesRepos() {
+		return core.CacheRepo{}, true
+	}
+	if cc, ok := e.ex.(core.CacheCopier); t.Copy && (!ok || !cc.CopiesCaches()) {
 		return core.CacheRepo{}, true
 	}
 	if w.st.Dirty && w.st.DirtyTrust != tk {
@@ -1667,10 +1709,11 @@ func mixedTrust(offs []core.WorkOffer) bool {
 
 // offerCache is the repo cache a job may use: its repo's, only when the
 // broker marked the offer safe for it (an older broker never does) and the
-// job isn't a fork's.
+// job isn't a fork's, or a private copy of it when the broker offered one
+// instead (WorkOffer.CacheCopy without Cache).
 func offerCache(off core.WorkOffer) core.CacheRepo {
-	if !off.Cache || off.Job.FromFork || off.Job.Forge == "" || off.Job.Repo == "" {
+	if !(off.Cache || off.CacheCopy) || off.Job.FromFork || off.Job.Forge == "" || off.Job.Repo == "" {
 		return core.CacheRepo{}
 	}
-	return core.CacheRepo{Forge: off.Job.Forge, Repo: off.Job.Repo, Job: off.Job.Name}
+	return core.CacheRepo{Forge: off.Job.Forge, Repo: off.Job.Repo, Job: off.Job.Name, Copy: !off.Cache}
 }

@@ -838,7 +838,7 @@ ago): a JIT runner takes whichever queued job matches its labels, so the granted
 only from an offer with the flag and a job that isn't from a fork; an older broker never sets it.
 
 `WorkOffer.CacheCopy`, never set with `Cache`, offers a private copy of the repo's cache instead
-(copy mode; the worker doesn't use it yet and runs the job cold). The broker sets it on a runner
+(copy mode; the worker so far always discards the copy when the job ends, see below). The broker sets it on a runner
 job that isn't cache-safe and isn't from a fork, of a repo whose settings it read and that doesn't
 set `no_cache_copy`, granted to an owner's device, never a lent one. A device holding copies sends
 `OnlyRepo` with `Copy` set and gets only that repo's copy jobs, never a direct or check job of it.
@@ -882,6 +882,13 @@ was vouched safe for, and `jobRec.Cached`, both in state.json):
   `CachesRepos()`, the offer isn't `Drain`, and every job on the device is vouched safe for R.
 - One response with offers of more than one repo (or trusted and untrusted ones) runs them all
   cold, so none is declined for another's cache.
+- A `CacheCopy` offer gets a private copy (`ExecSpec.Cache.Copy`, `jobRec.Copy`) under the same
+  rules with its own trust key, so copy and direct jobs of one repo never share a device between
+  resets, and `held_cache` and `OnlyRepo` carry `copy`. Only an executor that is a
+  `core.CacheCopier` whose `CopiesCaches()` is true makes one; otherwise the job runs cold. A copy
+  job gets no Actions cache, and a lent device's worker clears `CacheCopy` from every offer. When
+  the job ends, before its sandbox may be kept, the worker discards the copy
+  (`SettleCopy(false)`); it never promotes one yet.
 The worker sends `WorkRequest.OnlyRepo` while it holds a cache, and `OnlyRepoIdle` once no job
 holding it runs. The broker then picks only that repo's cache-safe jobs (check jobs of the repo;
 runner jobs of the repo while it is cache safe); when it skipped another repo's job that the
