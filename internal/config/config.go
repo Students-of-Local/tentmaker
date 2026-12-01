@@ -171,6 +171,11 @@ type Repo struct {
 	// runner any queued job its labels fit, and the broker stops one that
 	// took anything else only after it started.
 	LendPublic bool `toml:"lend_public,omitempty" json:"lend_public,omitempty"`
+	// NoCacheCopy keeps this repo's jobs off private copies of its cache
+	// (WorkOffer.CacheCopy), for a repo whose cache may hold private data. A
+	// fork job that reaches a copy runner can read the copy until the broker
+	// stops it.
+	NoCacheCopy bool `toml:"no_cache_copy,omitempty" json:"no_cache_copy,omitempty"`
 	// Mode is "runner" (the forge's own runner; GitHub and Forgejo) or
 	// "checks" (Tentmaker runs workflow jobs itself and posts commit
 	// statuses; any forge, and GitHub repos whose hosted Actions don't run).

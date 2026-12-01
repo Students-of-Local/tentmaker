@@ -831,6 +831,24 @@ ago): a JIT runner takes whichever queued job matches its labels, so the granted
 `FromFork` proves nothing about the job it runs. The worker sets `ExecSpec.Cache` (forge and repo)
 only from an offer with the flag and a job that isn't from a fork; an older broker never sets it.
 
+`WorkOffer.CacheCopy`, never set with `Cache`, offers a private copy of the repo's cache instead
+(copy mode; the worker doesn't use it yet and runs the job cold). The broker sets it on a runner
+job that isn't cache-safe and isn't from a fork, of a repo whose settings it read and that doesn't
+set `no_cache_copy`, granted to an owner's device, never a lent one. A device holding copies sends
+`OnlyRepo` with `Copy` set and gets only that repo's copy jobs, never a direct or check job of it.
+A copy goes back only when the broker vouched for every runner beside it: `RunnerJob.Trusted` in
+`Confirm` (identified, not a fork's job, not lent) while the runner runs, and after it ended
+`WorkResponse.Cleared`, the device's runners settled as harmless: identified that way, or proven
+unused (`grantRec.Unused`). Only a forge that is a `core.RunnerRemover` proves that:
+`RemoveIdleRunner` reports removed only when, in one call, it saw the runner registered, online
+and not busy and the delete removed it (GitHub: a fresh read, then DELETE answered 204). A runner
+already gone may have run a job and deregistered, so a 404, an offline or a busy runner proves
+nothing; the broker then deletes it as before (`DeleteRunner`) and never clears it. Forgejo and
+GitLab don't implement it, so their runners are cleared only when identified. Cache and copy are
+decided under one lock from one read of the repo's settings, so an offer never carries both.
+The broker keeps each cleared name in broker.json (`deviceRec.Cleared`, at most 512) and resends
+it for 10 minutes.
+
 `WorkOffer.Actions` marks a runner offer from github.com (the forge kind is `github` and its API is
 api.github.com) and carries the repo's default branch. The worker grants such a job the Actions
 cache (`WorkerOptions.ActionsCache`, an `ActionsCache` interface) only when the service is

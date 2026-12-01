@@ -120,7 +120,7 @@ type infoCache struct {
 	err string
 	why string // refusal, "" = allowed
 	// noForks: a private repo whose fork PR workflows are off, so no fork
-	// job can reach a runner registered to it (see cacheSafe).
+	// job can reach a runner registered to it (see runnerCacheSafeLocked).
 	noForks bool
 	// defaultBranch is the repo's, for the Actions cache (actionsOffer).
 	defaultBranch string
@@ -162,7 +162,9 @@ type grantRec struct {
 	TookBranch string `json:"took_branch,omitempty"`
 	// Settled means nothing more needs checking at the forge: the runner was
 	// identified as a same-repo job, or the broker deleted or stopped it.
-	Settled  bool      `json:"settled,omitempty"`
+	Settled bool `json:"settled,omitempty"`
+	// Unused says the runner took no job: the forge deleted it while idle.
+	Unused   bool      `json:"unused,omitempty"`
 	Ended    bool      `json:"ended,omitempty"`
 	EndedAt  time.Time `json:"ended_at,omitempty"`
 	ErrSince time.Time `json:"err_since,omitempty"`
@@ -188,13 +190,28 @@ type deviceRec struct {
 	QuarantineWhy  string    `json:"quarantine_why,omitempty"`
 	QuarantineSent bool      `json:"quarantine_sent,omitempty"`
 	Stop           []string  `json:"stop,omitempty"`
-	Free           int       `json:"-"`
+	// Cleared is the device's ended runners settled as harmless
+	// (clearLocked), sent as WorkResponse.Cleared for clearedKeep.
+	Cleared []clearedRunner `json:"cleared,omitempty"`
+	Free    int             `json:"-"`
 	// labels and platforms are what its last request asked for (Waiting).
 	labels    []string
 	platforms []core.Platform
 	// lend is its trust when its last request came from a lent device.
 	lend *core.Lend
 }
+
+type clearedRunner struct {
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
+}
+
+// clearedKeep is how long a cleared runner is resent, so a lost response
+// or a worker restart costs nothing; maxCleared caps the list per device.
+const (
+	clearedKeep = 10 * time.Minute
+	maxCleared  = 512
+)
 
 type statusPost struct {
 	Forge       string    `json:"forge"`
@@ -408,10 +425,19 @@ func (b *Broker) Work(ctx context.Context, req core.WorkRequest) (core.WorkRespo
 	// while it runs, so a lost response costs nothing.
 	for _, rec := range b.grants {
 		if rec.Device == req.Device && rec.Kind == core.KindRunner && rec.Identified && running[rec.Name] {
-			resp.Confirm = append(resp.Confirm, core.RunnerJob{Runner: rec.Name, Event: rec.TookEvent, HeadBranch: rec.TookBranch})
+			resp.Confirm = append(resp.Confirm, core.RunnerJob{Runner: rec.Name, Event: rec.TookEvent, HeadBranch: rec.TookBranch,
+				Trusted: rec.vouched()})
 		}
 	}
 	sort.Slice(resp.Confirm, func(i, k int) bool { return resp.Confirm[i].Runner < resp.Confirm[k].Runner })
+	var cleared []clearedRunner
+	for _, c := range dev.Cleared {
+		if now.Sub(c.At) < clearedKeep {
+			cleared = append(cleared, c)
+			resp.Cleared = append(resp.Cleared, c.Name)
+		}
+	}
+	dev.Cleared = cleared
 
 	if dev.Quarantine {
 		// The contract has no "I reset" field: a worker that got the
@@ -495,6 +521,7 @@ func (b *Broker) endLocked(rec *grantRec, now time.Time) {
 	if rec.Settled {
 		b.log.Info("runner ended", "runner", rec.Name, "device", rec.Device, "repo", rec.Repo, "job_id", rec.TookJob)
 		b.queueReportLocked(rec)
+		b.clearLocked(rec)
 		delete(b.grants, rec.Name)
 	}
 }
@@ -603,8 +630,9 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 				continue
 			}
 			// The device holds a repo's cache: only that repo's cache-safe
-			// jobs may join it; anything else waits (see WorkOffer.Drain).
-			if !onlyRepo(req, r.forge, r.cfg.Name) || (req.OnlyRepo != nil && !b.runnerCacheSafeLocked(r.forge, r.cfg.Name, j)) {
+			// jobs may join it, or under a copy hold its copy-eligible
+			// ones; anything else waits (see WorkOffer.Drain).
+			if !onlyRepo(req, r.forge, r.cfg.Name) || !b.holdFitsLocked(req, lend, r, j) {
 				*skipped = true
 				continue
 			}
@@ -655,7 +683,7 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 				if !ok || keptRepo(req, r.forge, r.cfg.Name) {
 					continue
 				}
-				if !onlyRepo(req, r.forge, r.cfg.Name) {
+				if !onlyRepo(req, r.forge, r.cfg.Name) || (req.OnlyRepo != nil && req.OnlyRepo.Copy) {
 					*skipped = true
 					continue
 				}
@@ -715,7 +743,12 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 		drop("grant", fmt.Errorf("no forge named %q", rec.Forge))
 		return core.WorkOffer{}, false
 	}
-	cache, actions := b.cacheSafe(rec), b.actionsOffer(rec)
+	actions := b.actionsOffer(rec)
+	// One read of the repo's settings for both, so they never both hold.
+	b.mu.Lock()
+	cache := b.runnerCacheSafeLocked(rec.Forge, rec.Repo, rec.Job)
+	cacheCopy := !cache && rec.Lend == "" && b.copyEligibleLocked(b.repoLocked(rec.Forge, rec.Repo), rec.Job)
+	b.mu.Unlock()
 	if rec.Lend == core.TrustPublic {
 		cache, actions = false, nil
 	}
@@ -754,8 +787,8 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 	b.log.Info("runner granted", "runner", rec.Name, "runner_id", g.RunnerID, "device", req.Device,
 		"repo", rec.Repo, "job_id", rec.Job.ID, "job", rec.Job.Name, "platform", rec.Platform.String(),
 		"labels", strings.Join(rec.Labels, ","))
-	return core.WorkOffer{Job: rec.Job, Grant: g, Secret: g.Secret, Platform: rec.Platform, Cache: cache, Drain: rec.drain,
-		Actions: actions}, true
+	return core.WorkOffer{Job: rec.Job, Grant: g, Secret: g.Secret, Platform: rec.Platform, Cache: cache, CacheCopy: cacheCopy,
+		Drain: rec.drain, Actions: actions}, true
 }
 
 // actionsOffer marks a runner offer for a github.com repo: only there does
@@ -786,24 +819,54 @@ func (b *Broker) actionsOffer(rec *grantRec) *core.ActionsOffer {
 	return off
 }
 
-// cacheSafe says whether a runner job may use its repo's persistent cache.
-// A JIT runner takes whichever queued job matches its labels, not only the
-// one it was granted for, so the job's own FromFork isn't enough: only a
-// private repo with fork PR workflows off (the forge runs no fork job at
-// all) is safe. The forge's answer is at most repoInfoTTL old, like the
-// public-repo refusal it comes with.
-func (b *Broker) cacheSafe(rec *grantRec) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.runnerCacheSafeLocked(rec.Forge, rec.Repo, rec.Job)
-}
-
+// runnerCacheSafeLocked says whether a runner job may use its repo's
+// persistent cache. A JIT runner takes whichever queued job matches its
+// labels, not only the one it was granted for, so the job's own FromFork
+// isn't enough: only a private repo with fork PR workflows off (the forge
+// runs no fork job at all) is safe. The forge's answer is at most
+// repoInfoTTL old, like the public-repo refusal it comes with.
 func (b *Broker) runnerCacheSafeLocked(forge, repo string, j core.Job) bool {
 	if j.FromFork {
 		return false
 	}
 	c := b.infos[forge+":"+repo]
 	return c != nil && c.err == "" && c.noForks
+}
+
+// copyEligibleLocked says whether job j of repo r may get a private copy of
+// the repo's cache (WorkOffer.CacheCopy): it is not cache-safe, so a fork
+// job could reach its runner, but it is not from a fork, the repo's
+// settings are known, and the repo doesn't set no_cache_copy. The caller
+// rules out lent devices.
+func (b *Broker) copyEligibleLocked(r *repoState, j core.Job) bool {
+	if r == nil || j.FromFork || r.cfg.NoCacheCopy || b.runnerCacheSafeLocked(r.forge, r.cfg.Name, j) {
+		return false
+	}
+	c := b.infos[r.key()]
+	return c != nil && c.err == ""
+}
+
+// holdFitsLocked says whether runner job j of repo r may join a device
+// holding req.OnlyRepo's cache (true without one): a cache-safe job, or
+// under a copy hold a copy-eligible one on an owner's device. Direct and
+// copy jobs of one repo never share a device.
+func (b *Broker) holdFitsLocked(req core.WorkRequest, lend *core.Lend, r *repoState, j core.Job) bool {
+	switch {
+	case req.OnlyRepo == nil:
+		return true
+	case req.OnlyRepo.Copy:
+		return lend == nil && b.copyEligibleLocked(r, j)
+	}
+	return b.runnerCacheSafeLocked(r.forge, r.cfg.Name, j)
+}
+
+func (b *Broker) repoLocked(forge, name string) *repoState {
+	for _, r := range b.repos {
+		if r.mode == "runner" && r.forge == forge && r.cfg.Name == name {
+			return r
+		}
+	}
+	return nil
 }
 
 // onlyRepo reports whether repo r may serve a request restricted to
@@ -924,9 +987,9 @@ func (b *Broker) lendRepoRefusalLocked(r *repoState, l core.Lend) string {
 
 // lendJobRefusalLocked says why a device lent with l may not be granted a
 // runner for queued job j of repo r, or "". trusted: what an owner's device
-// may get, and only when no fork can reach the runner (cacheSafe), never a
-// pull_request_target job. public: only a fork's pull_request job, which no
-// owner's device ever gets.
+// may get, and only when no fork can reach the runner
+// (runnerCacheSafeLocked), never a pull_request_target job. public: only a
+// fork's pull_request job, which no owner's device ever gets.
 func (b *Broker) lendJobRefusalLocked(r *repoState, j core.Job, l core.Lend, now time.Time) string {
 	switch l.Trust {
 	case core.TrustTrusted:
@@ -1562,9 +1625,7 @@ func (b *Broker) forkCaught(ctx context.Context, f core.Forge, rec *grantRec, r 
 }
 
 func (b *Broker) removeIdle(ctx context.Context, f core.Forge, rec *grantRec, r grantRec, why string) {
-	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-	err := f.DeleteRunner(fctx, r.Repo, r.RunnerID)
-	cancel()
+	unused, err := deleteIdle(ctx, f, r)
 	if err != nil {
 		// The forge refuses to delete a runner that just took a job; the
 		// next check sees it busy.
@@ -1573,9 +1634,25 @@ func (b *Broker) removeIdle(ctx context.Context, f core.Forge, rec *grantRec, r 
 	}
 	b.log.Info("idle runner removed", "runner", r.Name, "device", r.Device, "repo", r.Repo, "why", why)
 	b.mu.Lock()
+	rec.Unused = unused
 	b.stopLocked(rec)
 	b.mu.Unlock()
 	b.release(&r)
+}
+
+// deleteIdle deletes runner r, which the broker saw idle. unused is true
+// only when a core.RunnerRemover proved in the same call that it took no
+// job; otherwise the runner is deleted as before (a missing one is fine)
+// and nothing vouches for it.
+func deleteIdle(ctx context.Context, f core.Forge, r grantRec) (unused bool, err error) {
+	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	defer cancel()
+	if rr, ok := f.(core.RunnerRemover); ok {
+		if unused, err = rr.RemoveIdleRunner(fctx, r.Repo, r.RunnerID); err != nil || unused {
+			return unused, err
+		}
+	}
+	return false, f.DeleteRunner(fctx, r.Repo, r.RunnerID)
 }
 
 func (b *Broker) tryDelete(ctx context.Context, f core.Forge, r grantRec) {
@@ -1594,6 +1671,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		b.mu.Lock()
 		if b.grants[rec.Name] == rec {
 			b.queueReportLocked(rec)
+			b.clearLocked(rec)
 			delete(b.grants, rec.Name)
 		}
 		b.mu.Unlock()
@@ -1617,10 +1695,10 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		return
 	}
 	switch {
-	case st.Exists && !st.Busy:
-		fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-		err := f.DeleteRunner(fctx, r.Repo, r.RunnerID)
-		cancel()
+	case st.Exists && !st.Busy && !r.Busy:
+		// Never seen busy: it took no job. One seen busy whose job stayed
+		// unknown is judged below like a runner that is gone.
+		unused, err := deleteIdle(ctx, f, r)
 		if err != nil {
 			b.noteErr(r.Repo, "delete unused runner", err)
 			if now.Sub(r.EndedAt) >= identifyTimeout {
@@ -1630,6 +1708,9 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		}
 		b.log.Info("runner ended without taking a job", "runner", r.Name, "device", r.Device, "repo", r.Repo)
 		b.release(&r)
+		b.mu.Lock()
+		rec.Unused = unused
+		b.mu.Unlock()
 		settle()
 	case st.Exists && st.Busy:
 		j, ok, err := b.busyJob(ctx, f, r, st)
@@ -1695,10 +1776,43 @@ func (b *Broker) addStopLocked(rec *grantRec) {
 func (b *Broker) stopLocked(rec *grantRec) {
 	rec.Settled = true
 	if rec.Ended {
+		b.clearLocked(rec)
 		delete(b.grants, rec.Name)
 		return
 	}
 	b.addStopLocked(rec)
+}
+
+// vouchEvents are the run events whose job runs code the repo's own
+// branch put there: a push, a schedule, a manual run, or a pull request
+// from the same repo. Any other event (pull_request_target, merge_group,
+// workflow_run, an empty or unknown one) can run a fork's or another
+// branch's code with the repo's trust, so it never vouches for a cache.
+var vouchEvents = map[string]bool{
+	"push": true, "schedule": true, "workflow_dispatch": true, core.EventPullRequest: true,
+}
+
+// vouched reports whether runner rec's job may vouch for a cache: it took
+// its own repo's job, not a fork's, on an owner's device, from an event in
+// vouchEvents.
+func (rec *grantRec) vouched() bool {
+	return rec.Identified && !rec.Fork && rec.Lend == "" && vouchEvents[rec.TookEvent]
+}
+
+// clearLocked records, just before ended runner rec's grant is deleted,
+// that the broker settled it as harmless: its job vouched (see vouched),
+// or it took no job (Unused). The worker
+// vouches for a cache copy beside it by this (WorkResponse.Cleared).
+func (b *Broker) clearLocked(rec *grantRec) {
+	if rec.Kind != core.KindRunner || !(rec.Unused || rec.vouched()) {
+		return
+	}
+	d := b.device(rec.Device)
+	d.Cleared = append(d.Cleared, clearedRunner{Name: rec.Name, At: b.now()})
+	if n := len(d.Cleared); n > maxCleared {
+		d.Cleared = append([]clearedRunner(nil), d.Cleared[n-maxCleared:]...)
+	}
+	b.log.Debug("runner cleared", "runner", rec.Name, "device", rec.Device)
 }
 
 func (b *Broker) quarantineLocked(device, why string) {

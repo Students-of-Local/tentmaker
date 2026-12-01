@@ -652,6 +652,16 @@ func (f *Forge) DeleteRunner(ctx context.Context, repo string, runnerID int64) e
 	return nil
 }
 
+// Idle makes the named runner idle again but still registered, as if it
+// left its job without the forge removing it.
+func (f *Forge) Idle(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.byName(name); r != nil {
+		r.Busy, r.JobID = false, 0
+	}
+}
+
 // SetOnline marks the named runner online, as a started runner that
 // reached the forge is; a fake runner is offline until then or until it
 // takes a job.
