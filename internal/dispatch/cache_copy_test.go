@@ -208,6 +208,44 @@ func TestEndedRunnerClearedAfterVerdict(t *testing.T) {
 	}
 }
 
+// Only a job from a push, schedule, manual run or same-repo pull request
+// vouches for a cache. A same-repo pull_request_target or merge_group job
+// can run code another branch put there, so it is neither confirmed
+// Trusted nor cleared, though it is no fork's.
+func TestOnlyOwnCodeEventsVouch(t *testing.T) {
+	r := copyRig(t)
+	push := r.addJob(repoPub)
+	prt := r.addJob(repoPub, func(j *core.Job) { j.Event = core.EventPullRequestTarget })
+	mq := r.addJob(repoPub, func(j *core.Job) { j.Event = "merge_group" })
+	if err := r.broker.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	resp := r.work("alpha", 3, nil, nil, nil)
+	a, b, c := offerOf(t, resp, push.ID).Grant.RunnerName, offerOf(t, resp, prt.ID).Grant.RunnerName, offerOf(t, resp, mq.ID).Grant.RunnerName
+	r.work("alpha", 0, nil, []string{a, b, c}, nil)
+	for name, id := range map[string]int64{a: push.ID, b: prt.ID, c: mq.ID} {
+		if err := r.forge.Take(name, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.clk.Add(time.Second)
+	if err := r.broker.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	resp = r.work("alpha", 0, nil, []string{a, b, c}, nil)
+	trusted := map[string]bool{}
+	for _, cf := range resp.Confirm {
+		trusted[cf.Runner] = cf.Trusted
+	}
+	if len(resp.Confirm) != 3 || !trusted[a] || trusted[b] || trusted[c] {
+		t.Fatalf("confirm %+v, want only the push job's %s trusted", resp.Confirm, a)
+	}
+	resp = r.work("alpha", 0, nil, nil, []string{a, b, c})
+	if !slices.Equal(resp.Cleared, []string{a}) {
+		t.Fatalf("cleared %v, want only the push job's %s", resp.Cleared, a)
+	}
+}
+
 // A runner the forge deleted unused, idle past its TTL or ended without a
 // job, is cleared: the forge showed it online and idle as it deleted it.
 func TestIdleRemovedRunnerIsCleared(t *testing.T) {

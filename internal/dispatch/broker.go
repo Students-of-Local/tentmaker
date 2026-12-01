@@ -426,7 +426,7 @@ func (b *Broker) Work(ctx context.Context, req core.WorkRequest) (core.WorkRespo
 	for _, rec := range b.grants {
 		if rec.Device == req.Device && rec.Kind == core.KindRunner && rec.Identified && running[rec.Name] {
 			resp.Confirm = append(resp.Confirm, core.RunnerJob{Runner: rec.Name, Event: rec.TookEvent, HeadBranch: rec.TookBranch,
-				Trusted: !rec.Fork && rec.Lend == ""})
+				Trusted: rec.vouched()})
 		}
 	}
 	sort.Slice(resp.Confirm, func(i, k int) bool { return resp.Confirm[i].Runner < resp.Confirm[k].Runner })
@@ -1783,12 +1783,28 @@ func (b *Broker) stopLocked(rec *grantRec) {
 	b.addStopLocked(rec)
 }
 
+// vouchEvents are the run events whose job runs code the repo's own
+// branch put there: a push, a schedule, a manual run, or a pull request
+// from the same repo. Any other event (pull_request_target, merge_group,
+// workflow_run, an empty or unknown one) can run a fork's or another
+// branch's code with the repo's trust, so it never vouches for a cache.
+var vouchEvents = map[string]bool{
+	"push": true, "schedule": true, "workflow_dispatch": true, core.EventPullRequest: true,
+}
+
+// vouched reports whether runner rec's job may vouch for a cache: it took
+// its own repo's job, not a fork's, on an owner's device, from an event in
+// vouchEvents.
+func (rec *grantRec) vouched() bool {
+	return rec.Identified && !rec.Fork && rec.Lend == "" && vouchEvents[rec.TookEvent]
+}
+
 // clearLocked records, just before ended runner rec's grant is deleted,
-// that the broker settled it as harmless: it took its own repo's job, not
-// a fork's, on an owner's device, or it took no job (Unused). The worker
+// that the broker settled it as harmless: its job vouched (see vouched),
+// or it took no job (Unused). The worker
 // vouches for a cache copy beside it by this (WorkResponse.Cleared).
 func (b *Broker) clearLocked(rec *grantRec) {
-	if rec.Kind != core.KindRunner || !(rec.Unused || (rec.Identified && !rec.Fork && rec.Lend == "")) {
+	if rec.Kind != core.KindRunner || !(rec.Unused || rec.vouched()) {
 		return
 	}
 	d := b.device(rec.Device)
