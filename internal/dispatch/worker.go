@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -131,6 +132,33 @@ type workerState struct {
 	Quarantined map[string]string `json:"quarantined,omitempty"` // source -> why
 	Paused      bool              `json:"paused,omitempty"`
 	PauseReason string            `json:"pause_reason,omitempty"`
+	// Exposed names every runner job (source+"\x00"+runner) started since
+	// the last reset, true once the broker vouched for it (vouchLocked):
+	// any of them could reach a copy through /proc. load forgets the
+	// vouches, so after a restart only fresh ones count.
+	Exposed map[string]bool `json:"exposed,omitempty"`
+	// Copies are ended jobs' copies waiting for their verdict.
+	Copies []*pendingCopy `json:"copies,omitempty"`
+	// CopyTaint says why no copy of this epoch is promoted: a source
+	// quarantined the device, or a runner here took a job the broker
+	// didn't vouch for. A successful reset clears it.
+	CopyTaint string `json:"copy_taint,omitempty"`
+}
+
+// copyVerdictWait is how long an ended job's copy waits for the broker to
+// vouch for every runner in Exposed before it is discarded.
+const copyVerdictWait = 2 * identifyTimeout
+
+// pendingCopy is an ended copy job's copy: promoted once every runner in
+// Worker.st.Exposed is vouched for, those started after the job ended too
+// (they can reach the copy while it waits), discarded at Deadline or on
+// CopyTaint (settleCopies).
+type pendingCopy struct {
+	Name     string    `json:"name"`
+	Executor string    `json:"executor"`
+	Forge    string    `json:"forge"`
+	Repo     string    `json:"repo"`
+	Deadline time.Time `json:"deadline"`
 }
 
 type report struct {
@@ -161,7 +189,7 @@ type jobRec struct {
 	Trust  string `json:"trust,omitempty"`
 	Cached bool   `json:"cached,omitempty"`
 	// Copy says the cache it got is a private copy (core.CacheRepo.Copy),
-	// thrown away when the job ends (discardCopy).
+	// promoted or thrown away once the job ends (endCopy).
 	Copy bool `json:"copy,omitempty"`
 	// Actions is the job's Actions cache grant (actions.go), nil for none.
 	Actions *actionsRec `json:"actions,omitempty"`
@@ -280,6 +308,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 	w.applyPoolLimits(ctx, d)
 	w.maybeReset(ctx, now)
 	w.exchange(ctx, now, d, true)
+	w.settleCopies(ctx, w.now(), "")
 	w.pruneUnacked(now)
 	if err := w.save(); err != nil {
 		return err
@@ -510,8 +539,8 @@ func (w *Worker) finish(ctx context.Context, e *execInfo, j *jobRec, why string)
 		r.Runner, r.Repo = j.Name, j.Repo
 		res = &r
 	}
-	if j.Copy && e != nil {
-		w.discardCopy(ctx, e, j, why)
+	if j.Copy {
+		w.endCopy(ctx, j, why)
 	}
 	// The job's folder goes with Clean: read its log and use first. The
 	// record is kept after the worker's lock is released (defers run last
@@ -524,6 +553,9 @@ func (w *Worker) finish(ctx context.Context, e *execInfo, j *jobRec, why string)
 		hist = w.collect(ctx, e, j)
 		rec, log = w.endRecord(j, res, why, hist)
 		if w.keep(ctx, e, j, why, res, &rec) {
+			if j.Copy {
+				w.settleCopies(ctx, w.now(), j.Name) // a kept sandbox never holds a copy
+			}
 			w.recordEnd(rec, log, hist)
 			return
 		}
@@ -571,28 +603,125 @@ func (w *Worker) finish(ctx context.Context, e *execInfo, j *jobRec, why string)
 	w.holdActionsLocked()
 }
 
-// discardCopy throws away the private cache copy of copy job j, which has
-// ended. It runs before the job's sandbox may be kept, so a kept sandbox
-// never holds a copy. This worker never promotes a copy back: the job read
-// a warm cache, and what it wrote goes. A copy left behind (the discard
-// failed, the executor is gone) is dropped by the next reset.
-func (w *Worker) discardCopy(ctx context.Context, e *execInfo, j *jobRec, why string) {
-	cc, ok := e.ex.(core.CacheCopier)
-	if !ok {
+// endCopy settles ended copy job j's copy, before its sandbox may be kept:
+// a stopped job's is discarded; any other waits for its verdict, which
+// settleCopies gives at once when every runner that could reach it is
+// already vouched for. A failed job's copy is promoted all the same.
+func (w *Worker) endCopy(ctx context.Context, j *jobRec, why string) {
+	p := &pendingCopy{Name: j.Name, Executor: j.Executor, Forge: j.Forge, Repo: j.Repo}
+	if why != "" {
+		w.settleCopy(ctx, p, false, "the job was stopped: "+why)
 		return
 	}
-	reason := "copies are not promoted yet"
-	if why != "" {
-		reason = "the job was stopped: " + why
+	w.mu.Lock()
+	p.Deadline = w.now().Add(copyVerdictWait)
+	w.exposeLocked(j.Source, j.Name) // its own word is needed too
+	if !slices.ContainsFunc(w.st.Copies, func(x *pendingCopy) bool { return x.Name == j.Name }) {
+		w.st.Copies = append(w.st.Copies, p) // finish may run again after a crash
+	}
+	w.mu.Unlock()
+	w.settleCopies(ctx, w.now(), "")
+}
+
+// settleCopies promotes each pending copy whose runners are all vouched
+// for, and discards those of job kept (its sandbox is kept for debugging),
+// those of a tainted epoch, and those past their deadline. Only positive
+// vouching promotes.
+func (w *Worker) settleCopies(ctx context.Context, now time.Time, kept string) {
+	type verdict struct {
+		p       *pendingCopy
+		promote bool
+		why     string
+	}
+	var due []verdict
+	var rest []*pendingCopy
+	w.mu.Lock()
+	var waiting []string
+	for k, ok := range w.st.Exposed {
+		if !ok {
+			_, runner, _ := strings.Cut(k, "\x00")
+			waiting = append(waiting, runner)
+		}
+	}
+	sort.Strings(waiting)
+	for _, p := range w.st.Copies {
+		v := verdict{p: p}
+		switch {
+		case p.Name == kept:
+			v.why = "its sandbox was kept for debugging"
+		case w.st.CopyTaint != "":
+			v.why = w.st.CopyTaint
+		case len(waiting) == 0:
+			v.promote = true
+		case !now.Before(p.Deadline):
+			v.why = "runners beside it were not vouched for within 60 s: " + strings.Join(waiting, " ")
+		default:
+			rest = append(rest, p)
+			continue
+		}
+		due = append(due, v)
+	}
+	w.st.Copies = rest
+	w.mu.Unlock()
+	for _, v := range due {
+		w.settleCopy(ctx, v.p, v.promote, v.why)
+	}
+}
+
+// settleCopy promotes or discards copy p, once: a copy the executor fails
+// to settle, or whose promotion it refuses (the repo is busy, another copy
+// of it is being taken, the copy isn't the repo's), is never retried and
+// never fails the job; the next reset drops what is left.
+func (w *Worker) settleCopy(ctx context.Context, p *pendingCopy, promote bool, why string) {
+	var cc core.CacheCopier
+	if e := w.execByName(p.Executor); e != nil {
+		cc, _ = e.ex.(core.CacheCopier)
+	}
+	if cc == nil {
+		return
 	}
 	sctx, cancel := context.WithTimeout(ctx, stopTimeout)
-	err := cc.SettleCopy(sctx, j.Name, core.CacheRepo{Forge: j.Forge, Repo: j.Repo, Copy: true}, false)
+	err := cc.SettleCopy(sctx, p.Name, core.CacheRepo{Forge: p.Forge, Repo: p.Repo, Copy: true}, promote)
 	cancel()
-	if err != nil {
-		w.log.Warn("cache copy not discarded; the next reset drops it", "runner", j.Name, "repo", j.Repo, "error", err)
-		return
+	switch {
+	case err != nil:
+		w.log.Warn("cache copy not settled; the next reset drops it", "runner", p.Name, "repo", p.Repo, "promote", promote, "error", err)
+	case promote:
+		w.log.Info("cache copy promoted", "runner", p.Name, "repo", p.Repo)
+	default:
+		w.log.Info("cache copy discarded", "runner", p.Name, "repo", p.Repo, "why", why)
 	}
-	w.log.Info("cache copy discarded", "runner", j.Name, "repo", j.Repo, "why", reason)
+}
+
+// exposeLocked adds source's runner name to Exposed, not vouched for, unless
+// it is there already.
+func (w *Worker) exposeLocked(source, name string) {
+	if w.st.Exposed == nil {
+		w.st.Exposed = map[string]bool{}
+	}
+	if _, ok := w.st.Exposed[source+"\x00"+name]; !ok {
+		w.st.Exposed[source+"\x00"+name] = false
+	}
+}
+
+// vouchLocked records source's word on its runners on this device: Trusted
+// while one runs, Cleared once it ended and was settled harmless. It only
+// marks runners already in Exposed, so a vouch never adds one, and a
+// runner the broker doesn't trust taints every copy of this epoch.
+func (w *Worker) vouchLocked(source string, cs []core.RunnerJob, cleared []string) {
+	ok := append([]string(nil), cleared...)
+	for _, c := range cs {
+		if c.Trusted {
+			ok = append(ok, c.Runner)
+		} else {
+			w.st.CopyTaint = "runner " + c.Runner + " took a job the broker did not vouch for"
+		}
+	}
+	for _, n := range ok {
+		if _, seen := w.st.Exposed[source+"\x00"+n]; seen {
+			w.st.Exposed[source+"\x00"+n] = true
+		}
+	}
 }
 
 func (w *Worker) reportLocked(source string) *report {
@@ -758,11 +887,12 @@ func (w *Worker) applyPoolLimits(ctx context.Context, d core.Decision) {
 	}
 }
 
-// maybeReset wipes CI state when nothing runs and the node is dirty, at most
-// once a minute. A successful reset lifts every quarantine.
+// maybeReset wipes CI state when nothing runs, no copy waits for its
+// verdict (at most copyVerdictWait) and the node is dirty, at most once a
+// minute. A successful reset lifts every quarantine and the copy taint.
 func (w *Worker) maybeReset(ctx context.Context, now time.Time) {
 	w.mu.Lock()
-	due := len(w.st.Jobs) == 0 && w.st.Dirty && (w.lastResetTry.IsZero() || now.Sub(w.lastResetTry) >= resetEvery)
+	due := len(w.st.Jobs) == 0 && len(w.st.Copies) == 0 && w.st.Dirty && (w.lastResetTry.IsZero() || now.Sub(w.lastResetTry) >= resetEvery)
 	if due {
 		w.lastResetTry = now
 		w.resetting = true
@@ -801,6 +931,7 @@ func (w *Worker) maybeReset(ctx context.Context, now time.Time) {
 	lifted := len(w.st.Quarantined)
 	w.st.Dirty, w.st.DirtyTrust, w.st.Held = false, "", nil
 	w.st.Quarantined = nil
+	w.st.Exposed, w.st.CopyTaint = nil, ""
 	w.st.Leftovers = nil
 	w.cleanErrs = nil
 	w.lastReset = now
@@ -1005,6 +1136,7 @@ func (w *Worker) exchange(ctx context.Context, now time.Time, d core.Decision, a
 				w.st.Quarantined = map[string]string{}
 			}
 			w.st.Quarantined[name] = "quarantined by " + name
+			w.st.CopyTaint = "the device was quarantined"
 			w.markDirtyLocked()
 			w.log.Warn("source quarantined this device; taking nothing from it until a reset", "source", name)
 		}
@@ -1033,6 +1165,7 @@ func (w *Worker) exchange(ctx context.Context, now time.Time, d core.Decision, a
 			}
 		}
 		w.confirmActionsLocked(name, resp.Confirm)
+		w.vouchLocked(name, resp.Confirm, resp.Cleared)
 		w.mu.Unlock()
 		for _, j := range stops {
 			w.log.Info("broker asked to stop a runner", "source", name, "runner", j.Name, "repo", j.Repo)
@@ -1232,6 +1365,9 @@ func (w *Worker) start(ctx context.Context, src core.WorkSource, off core.WorkOf
 	w.st.Jobs = append(w.st.Jobs, rec)
 	w.holdActionsLocked()
 	w.ranLocked(rec.Trust)
+	if kind == core.KindRunner { // checks plan no fork commits; sandboxes are the owner's
+		w.exposeLocked(source, name)
+	}
 	w.mu.Unlock()
 	if err := w.save(); err != nil {
 		w.log.Error("state not saved before start", "error", err)
@@ -1429,7 +1565,15 @@ func (w *Worker) load() {
 		}
 	}
 	st.Jobs = jobs
+	for k := range st.Exposed {
+		st.Exposed[k] = false // only vouches heard after the restart count
+	}
 	w.st = st
+	for _, j := range st.Jobs {
+		if j.Kind == core.KindRunner || j.Kind == "" {
+			w.exposeLocked(j.Source, j.Name) // one an older daemon started
+		}
+	}
 	w.lastSaved = data
 	w.log.Info("worker state loaded", "jobs", len(st.Jobs), "unacked_sources", len(st.Unacked), "paused", st.Paused)
 }

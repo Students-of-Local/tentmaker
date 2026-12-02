@@ -838,8 +838,7 @@ ago): a JIT runner takes whichever queued job matches its labels, so the granted
 only from an offer with the flag and a job that isn't from a fork; an older broker never sets it.
 
 `WorkOffer.CacheCopy`, never set with `Cache`, offers a private copy of the repo's cache instead
-(copy mode; the worker so far always discards the copy when the job ends, see below). The broker sets it on a runner
-job that isn't cache-safe and isn't from a fork, of a repo whose settings it read and that doesn't
+(copy mode, see below for how the worker promotes it). The broker sets it on a runner job that isn't cache-safe and isn't from a fork, of a repo whose settings it read and that doesn't
 set `no_cache_copy`, granted to an owner's device, never a lent one. A device holding copies sends
 `OnlyRepo` with `Copy` set and gets only that repo's copy jobs, never a direct or check job of it.
 A copy goes back only when the broker vouched for every runner beside it: `RunnerJob.Trusted` in
@@ -886,9 +885,23 @@ was vouched safe for, and `jobRec.Cached`, both in state.json):
   rules with its own trust key, so copy and direct jobs of one repo never share a device between
   resets, and `held_cache` and `OnlyRepo` carry `copy`. Only an executor that is a
   `core.CacheCopier` whose `CopiesCaches()` is true makes one; otherwise the job runs cold. A copy
-  job gets no Actions cache, and a lent device's worker clears `CacheCopy` from every offer. When
-  the job ends, before its sandbox may be kept, the worker discards the copy
-  (`SettleCopy(false)`); it never promotes one yet.
+  job gets no Actions cache, and a lent device's worker clears `CacheCopy` from every offer.
+- A copy goes back (`SettleCopy(true)`) only on the broker's positive word on every runner job
+  that started on the device since the last reset (`Exposed` in state.json, keyed by source and
+  runner; check jobs plan no fork commits and sandboxes are the owner's): `Trusted` in `Confirm`
+  while it runs, or its name in `Cleared` from its own source. A vouch marks only runners already
+  in `Exposed`. When the job ends, before its sandbox may be kept, a stopped job's copy is
+  discarded; any other's, a failed job's too, waits in `Copies` with a deadline 60 s on, and
+  each tick after the exchange promotes it once every runner in `Exposed` is vouched for, those
+  started after the job ended too, since they can reach the waiting copy. A restart adds every
+  runner job in state.json to `Exposed`, so one an older daemon started is vouched for as well.
+  A runner whose `Confirm` isn't `Trusted`, or a source's `Quarantine`, sets `CopyTaint`, which
+  discards every copy of the epoch; so does the deadline. A copy still waiting when the sandbox
+  is kept is discarded. Each copy is settled once: an error or a refusal is never retried, never
+  fails the job, and the reset drops what is left. A restart keeps `Exposed` and `Copies` but
+  forgets every vouch, so only the broker's word after it promotes. The reset waits while a copy
+  waits, and clears `Exposed` and `CopyTaint`. A `Stop` alone taints nothing: the broker stops
+  idle runners too, and every fork it catches comes with a `Quarantine`.
 The worker sends `WorkRequest.OnlyRepo` while it holds a cache, and `OnlyRepoIdle` once no job
 holding it runs. The broker then picks only that repo's cache-safe jobs (check jobs of the repo;
 runner jobs of the repo while it is cache safe); when it skipped another repo's job that the
