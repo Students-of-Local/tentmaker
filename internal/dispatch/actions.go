@@ -38,6 +38,8 @@ type actionsRec struct {
 //   - write when it got the repo cache, so the same trust rules hold: it is
 //     vouched safe for the repo, and only that repo's trusted jobs have
 //     run since the last reset;
+//   - none for a private copy of it: the Actions entries live in the
+//     repo's own folder;
 //   - otherwise none, and the job keeps GitHub's own cache. A drained job
 //     gets none too: the broker drains a device to hand it to another
 //     repo, and R's entries are opened only to jobs that got R's cache.
@@ -55,7 +57,7 @@ func (w *Worker) actionsLocked(e *execInfo, off core.WorkOffer, kind string, c c
 	if !ok || !ac.ActionsCacheReady() {
 		return nil
 	}
-	if c.IsZero() {
+	if c.IsZero() || c.Copy {
 		return nil
 	}
 	return &actionsRec{
