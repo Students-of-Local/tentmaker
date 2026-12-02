@@ -30,7 +30,12 @@ func rateCases(now time.Time) []rateCase {
 	if resetAt.Second() != 0 {
 		resetAt = resetAt.Truncate(time.Minute).Add(time.Minute)
 	}
-	at := resetAt.Format("15:04 UTC")
+	// The date shows too when the reset falls on the next UTC day.
+	layout := "15:04 UTC"
+	if resetAt.Format("2006-01-02") != now.UTC().Format("2006-01-02") {
+		layout = "2006-01-02 " + layout
+	}
+	at := resetAt.Format(layout)
 	return []rateCase{
 		{
 			name: "github primary limit",
