@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +151,26 @@ func TestCopySurvivesWorkerRestart(t *testing.T) {
 	wr.w = r.newWorker(wr)
 	resets := wr.ex.Resets()
 	r.run(time.Second, time.Second)
+	// The restarted worker took a new runner, which can reach the waiting
+	// copies, so they wait for its word too.
+	var late []string
+	for _, n := range started(wr.ex) {
+		if n != a && n != b {
+			late = append(late, n)
+		}
+	}
+	if len(late) == 0 {
+		t.Fatal("no runner started after the restart; the case below needs one")
+	}
+	for _, n := range []string{a, b} {
+		if _, ok := wr.ex.Settled(n); ok {
+			t.Fatalf("%s settled before the runner started after it was vouched for", n)
+		}
+	}
+	for _, n := range late {
+		r.take(n)
+	}
+	r.run(6*time.Second, time.Second)
 	for _, n := range []string{a, b} {
 		if promote, ok := wr.ex.Settled(n); !ok || !promote {
 			t.Fatalf("%s settled %v promote %v", n, ok, promote)
@@ -194,12 +216,47 @@ func TestCopyRefusalIsADiscard(t *testing.T) {
 	ex := &refusingCopier{Executor: fakeexec.New("fake", 0, linuxX64)}
 	w := NewWorker(WorkerOptions{Executors: []core.Executor{ex}, Log: slog.New(slog.NewJSONHandler(logs, nil))})
 	w.st.Exposed = map[string]bool{"s\x00a": true}
-	w.st.Copies = []*pendingCopy{{Name: "a", Executor: "fake", Forge: "github", Repo: repoPub, Deadline: t0, Exposed: []string{"s\x00a"}}}
+	w.st.Copies = []*pendingCopy{{Name: "a", Executor: "fake", Forge: "github", Repo: repoPub, Deadline: t0}}
 	for range 2 {
 		w.settleCopies(bg, t0, "")
 	}
 	if ex.calls != 1 || len(w.st.Copies) != 0 || strings.Contains(logs.String(), "cache copy promoted") ||
 		!strings.Contains(logs.String(), "cache copy not settled") {
 		t.Fatalf("calls %d, pending %d:\n%s", ex.calls, len(w.st.Copies), logs)
+	}
+}
+
+// A runner that starts while a copy waits can reach it too, so the copy
+// waits for that runner's word as well, even when every runner beside it
+// at its job's end is already vouched for.
+func TestCopyWaitsForRunnersStartedAfterItsJob(t *testing.T) {
+	ex := fakeexec.New("fake", 0, linuxX64)
+	w := NewWorker(WorkerOptions{Executors: []core.Executor{ex}, Log: slog.New(slog.NewJSONHandler(&logBuf{}, nil))})
+	w.st.Exposed = map[string]bool{"s\x00a": true, "s\x00b": false}
+	w.st.Copies = []*pendingCopy{{Name: "a", Executor: "fake", Forge: "github", Repo: repoPub, Deadline: t0.Add(time.Minute)}}
+	w.exposeLocked("s", "c") // starts after A ended
+	w.vouchLocked("s", []core.RunnerJob{{Runner: "b", Trusted: true}}, nil)
+	w.settleCopies(bg, t0, "")
+	if _, ok := ex.Settled("a"); ok || len(w.st.Copies) != 1 {
+		t.Fatal("A's copy settled before the runner started after it was vouched for")
+	}
+	w.vouchLocked("s", []core.RunnerJob{{Runner: "c"}}, nil) // c took a fork's job
+	w.settleCopies(bg, t0, "")
+	if promote, ok := ex.Settled("a"); !ok || promote {
+		t.Fatalf("settled %v promote %v, want a discard", ok, promote)
+	}
+}
+
+// A runner an older daemon started, before Exposed was recorded, must be
+// vouched for like any other once the new daemon loads its state.
+func TestLoadExposesRunnersFromAnOlderDaemon(t *testing.T) {
+	dir := t.TempDir()
+	state := `{"jobs":[{"name":"old-runner","source":"s","kind":"runner"},{"name":"old-check","source":"s","kind":"check"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWorker(WorkerOptions{StateDir: dir, Log: slog.New(slog.NewJSONHandler(&logBuf{}, nil))})
+	if want := map[string]bool{"s\x00old-runner": false}; !maps.Equal(w.st.Exposed, want) {
+		t.Fatalf("exposed %v, want %v", w.st.Exposed, want)
 	}
 }

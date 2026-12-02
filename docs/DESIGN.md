@@ -891,8 +891,10 @@ was vouched safe for, and `jobRec.Cached`, both in state.json):
   runner; check jobs plan no fork commits and sandboxes are the owner's): `Trusted` in `Confirm`
   while it runs, or its name in `Cleared` from its own source. A vouch marks only runners already
   in `Exposed`. When the job ends, before its sandbox may be kept, a stopped job's copy is
-  discarded; any other's, a failed job's too, waits in `Copies` with the keys of `Exposed` then
-  and a deadline 60 s on, and each tick after the exchange promotes it once all are vouched for.
+  discarded; any other's, a failed job's too, waits in `Copies` with a deadline 60 s on, and
+  each tick after the exchange promotes it once every runner in `Exposed` is vouched for, those
+  started after the job ended too, since they can reach the waiting copy. A restart adds every
+  runner job in state.json to `Exposed`, so one an older daemon started is vouched for as well.
   A runner whose `Confirm` isn't `Trusted`, or a source's `Quarantine`, sets `CopyTaint`, which
   discards every copy of the epoch; so does the deadline. A copy still waiting when the sandbox
   is kept is discarded. Each copy is settled once: an error or a refusal is never retried, never

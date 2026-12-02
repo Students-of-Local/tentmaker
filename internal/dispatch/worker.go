@@ -146,19 +146,19 @@ type workerState struct {
 }
 
 // copyVerdictWait is how long an ended job's copy waits for the broker to
-// vouch for every runner in its Exposed before it is discarded.
+// vouch for every runner in Exposed before it is discarded.
 const copyVerdictWait = 2 * identifyTimeout
 
 // pendingCopy is an ended copy job's copy: promoted once every runner in
-// Exposed (Worker.st.Exposed's keys at the job's end, the job's own too)
-// is vouched for, discarded at Deadline or on CopyTaint (settleCopies).
+// Worker.st.Exposed is vouched for, those started after the job ended too
+// (they can reach the copy while it waits), discarded at Deadline or on
+// CopyTaint (settleCopies).
 type pendingCopy struct {
 	Name     string    `json:"name"`
 	Executor string    `json:"executor"`
 	Forge    string    `json:"forge"`
 	Repo     string    `json:"repo"`
 	Deadline time.Time `json:"deadline"`
-	Exposed  []string  `json:"exposed"`
 }
 
 type report struct {
@@ -614,13 +614,8 @@ func (w *Worker) endCopy(ctx context.Context, j *jobRec, why string) {
 		return
 	}
 	w.mu.Lock()
-	p.Deadline, p.Exposed = w.now().Add(copyVerdictWait), []string{j.Source + "\x00" + j.Name}
-	for k := range w.st.Exposed {
-		if k != p.Exposed[0] {
-			p.Exposed = append(p.Exposed, k)
-		}
-	}
-	sort.Strings(p.Exposed[1:])
+	p.Deadline = w.now().Add(copyVerdictWait)
+	w.exposeLocked(j.Source, j.Name) // its own word is needed too
 	if !slices.ContainsFunc(w.st.Copies, func(x *pendingCopy) bool { return x.Name == j.Name }) {
 		w.st.Copies = append(w.st.Copies, p) // finish may run again after a crash
 	}
@@ -641,14 +636,15 @@ func (w *Worker) settleCopies(ctx context.Context, now time.Time, kept string) {
 	var due []verdict
 	var rest []*pendingCopy
 	w.mu.Lock()
-	for _, p := range w.st.Copies {
-		var waiting []string
-		for _, k := range p.Exposed {
-			if !w.st.Exposed[k] {
-				_, runner, _ := strings.Cut(k, "\x00")
-				waiting = append(waiting, runner)
-			}
+	var waiting []string
+	for k, ok := range w.st.Exposed {
+		if !ok {
+			_, runner, _ := strings.Cut(k, "\x00")
+			waiting = append(waiting, runner)
 		}
+	}
+	sort.Strings(waiting)
+	for _, p := range w.st.Copies {
 		v := verdict{p: p}
 		switch {
 		case p.Name == kept:
@@ -694,6 +690,17 @@ func (w *Worker) settleCopy(ctx context.Context, p *pendingCopy, promote bool, w
 		w.log.Info("cache copy promoted", "runner", p.Name, "repo", p.Repo)
 	default:
 		w.log.Info("cache copy discarded", "runner", p.Name, "repo", p.Repo, "why", why)
+	}
+}
+
+// exposeLocked adds source's runner name to Exposed, not vouched for, unless
+// it is there already.
+func (w *Worker) exposeLocked(source, name string) {
+	if w.st.Exposed == nil {
+		w.st.Exposed = map[string]bool{}
+	}
+	if _, ok := w.st.Exposed[source+"\x00"+name]; !ok {
+		w.st.Exposed[source+"\x00"+name] = false
 	}
 }
 
@@ -1359,10 +1366,7 @@ func (w *Worker) start(ctx context.Context, src core.WorkSource, off core.WorkOf
 	w.holdActionsLocked()
 	w.ranLocked(rec.Trust)
 	if kind == core.KindRunner { // checks plan no fork commits; sandboxes are the owner's
-		if w.st.Exposed == nil {
-			w.st.Exposed = map[string]bool{}
-		}
-		w.st.Exposed[source+"\x00"+name] = false
+		w.exposeLocked(source, name)
 	}
 	w.mu.Unlock()
 	if err := w.save(); err != nil {
@@ -1565,6 +1569,11 @@ func (w *Worker) load() {
 		st.Exposed[k] = false // only vouches heard after the restart count
 	}
 	w.st = st
+	for _, j := range st.Jobs {
+		if j.Kind == core.KindRunner || j.Kind == "" {
+			w.exposeLocked(j.Source, j.Name) // one an older daemon started
+		}
+	}
 	w.lastSaved = data
 	w.log.Info("worker state loaded", "jobs", len(st.Jobs), "unacked_sources", len(st.Unacked), "paused", st.Paused)
 }
