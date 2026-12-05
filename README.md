@@ -243,6 +243,10 @@ Ask me before you touch a public repo or give any device a forge token.
 
 To keep the skill installed for Claude Code, save that file as `~/.claude/skills/tentmaker/SKILL.md`.
 
+Tentmaker also bundles two companion skills under `skills/`:
+- [skills/tentmaker-ci/SKILL.md](skills/tentmaker-ci/SKILL.md): measure CI bottlenecks, wire `TENTMAKER_JOBS`, keep local caches warm, and tune pool budgets.
+- [skills/cut-bs-tests/SKILL.md](skills/cut-bs-tests/SKILL.md): cut BS, sleep-heavy, or redundant tests and make sure tests prove actual truth rather than vacuous truth.
+
 Tentmaker also serves an MCP server. Register it with Claude Code:
 
 ```sh
