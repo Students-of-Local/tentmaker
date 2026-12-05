@@ -291,17 +291,12 @@ func (e *Executor) checkStore(ctx context.Context, uid int) string {
 			return fmt.Sprintf("%s's graphroot is %q, not %s", what, trunc(got, 120), e.storeMount())
 		}
 	}
-	for _, args := range [][]string{
-		{"podman", "pod", "rm", "-af"},
-		{"podman", "rm", "-af"},
-		{"podman", "volume", "prune", "-f"},
-		{"podman", "network", "prune", "-f"},
-	} {
-		// A volume or network prune that fails leaves what a past job made
-		// for this one to find, and nothing lists it afterwards.
-		if res, err := e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, args...)); err != nil {
-			return fmt.Sprintf("%s: %v: %s", strings.Join(args, " "), err, trunc(strings.TrimSpace(res.Stderr), 300))
-		}
+	// Run the four prune commands in one runuser session so a container store
+	// bind pays PAM/session startup once instead of four times; -e fails fast
+	// on any prune error so leftover state is never missed.
+	const pruneScript = "podman pod rm -af && podman rm -af && podman volume prune -f && podman network prune -f"
+	if res, err := e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, "sh", "-ec", pruneScript)); err != nil {
+		return fmt.Sprintf("prune store: %v: %s", err, trunc(strings.TrimSpace(res.Stderr), 300))
 	}
 	if res, err := e.h.Run(ctx, e.asRunner(uid, time.Minute, "podman", "ps", "-aq")); err != nil || strings.TrimSpace(res.Stdout) != "" {
 		return "containers left in the store"

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPastaArgs(t *testing.T) {
@@ -242,5 +243,44 @@ func TestWriteJobResolvConfPreservesInode(t *testing.T) {
 	must(t, err)
 	if !strings.Contains(string(b), "nameserver 1.1.1.1\n") {
 		t.Fatalf("updated resolv.conf:\n%s", b)
+	}
+}
+
+func TestCheckStoreAndResetBatchPodmanPrune(t *testing.T) {
+	v := resetEnv(t, "")
+	must(t, v.e.Reset(context.Background()))
+	wipeCalls := 0
+	for _, c := range v.f.commands() {
+		if strings.Contains(c, "podman pod rm -af") {
+			wipeCalls++
+			for _, want := range []string{"podman rm -af", "podman volume prune -f", "podman network prune -f", "podman rmi -af"} {
+				if !strings.Contains(c, want) {
+					t.Errorf("batched reset wipe missing %q: %s", want, c)
+				}
+			}
+		}
+	}
+	if wipeCalls != 1 {
+		t.Fatalf("Reset ran %d wipe runuser commands, want 1", wipeCalls)
+	}
+}
+
+func TestPollStepStartsFastAndCaps(t *testing.T) {
+	var got []time.Duration
+	var step time.Duration
+	for i := 0; i < 6; i++ {
+		step = pollStep(step)
+		got = append(got, step)
+	}
+	want := []time.Duration{
+		10 * time.Millisecond,
+		20 * time.Millisecond,
+		40 * time.Millisecond,
+		80 * time.Millisecond,
+		100 * time.Millisecond,
+		100 * time.Millisecond,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pollStep sequence = %v, want %v", got, want)
 	}
 }

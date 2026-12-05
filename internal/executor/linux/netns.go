@@ -193,6 +193,16 @@ func (e *Executor) startNetUnits(ctx context.Context, hold, up string, uid, gid 
 	return filepath.Join(e.p.Proc, strconv.Itoa(pid), "ns", "net"), nil
 }
 
+// pollStep returns the next sleep duration for short readiness polls
+// (netnsPID, startPodns): starts at 10 ms so ready namespaces proceed
+// immediately, then doubles up to 100 ms.
+func pollStep(step time.Duration) time.Duration {
+	if step <= 0 {
+		return 10 * time.Millisecond
+	}
+	return min(step*2, 100*time.Millisecond)
+}
+
 // netnsPID waits until the holder unit's process has left the host's network
 // namespace and returns its pid. Until then a unit entering it would share
 // the host's.
@@ -201,7 +211,9 @@ func (e *Executor) netnsPID(ctx context.Context, unit string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read this host's network namespace: %v", err)
 	}
-	for i := 0; i < 100; i++ {
+	const maxWait = 10 * time.Second
+	var waited, step time.Duration
+	for {
 		pid, err := e.mainPID(ctx, unit)
 		if err != nil {
 			return 0, err
@@ -215,7 +227,12 @@ func (e *Executor) netnsPID(ctx context.Context, unit string) (int, error) {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		e.o.Sleep(100 * time.Millisecond)
+		if waited >= maxWait {
+			break
+		}
+		step = pollStep(step)
+		e.o.Sleep(step)
+		waited += step
 	}
 	return 0, fmt.Errorf("%s did not make a network namespace in 10s%s", unit, e.unitLog(ctx, unit))
 }
