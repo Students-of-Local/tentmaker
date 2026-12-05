@@ -820,7 +820,11 @@ func (n *Node) handleWork(w http.ResponseWriter, r *http.Request) {
 	for i := range resp.Offers {
 		resp.Offers[i].Secret = resp.Offers[i].Grant.Secret
 	}
-	n.log.Info("mesh: work", "device", req.Device, "free", req.Free, "offers", len(resp.Offers), "stop", len(resp.Stop), "results", len(req.Results))
+	if len(resp.Offers) > 0 || len(resp.Stop) > 0 || len(req.Results) > 0 || resp.Quarantine {
+		n.log.Info("mesh: work", "device", req.Device, "free", req.Free, "offers", len(resp.Offers), "stop", len(resp.Stop), "results", len(req.Results))
+	} else {
+		n.log.Debug("mesh: work", "device", req.Device, "free", req.Free)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
