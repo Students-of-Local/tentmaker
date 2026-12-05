@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkerAndPlatformLabels(t *testing.T) {
+	t.Parallel()
 	base := WorkerLabels("Alpha Box.local", []string{"gpu", "Tentmaker"})
 	if got := strings.Join(base, ","); got != "self-hosted,tentmaker,tm-alpha-box-local,gpu" {
 		t.Fatalf("worker labels = %s", got)
@@ -28,6 +29,7 @@ func TestWorkerAndPlatformLabels(t *testing.T) {
 }
 
 func TestMatchJob(t *testing.T) {
+	t.Parallel()
 	base := WorkerLabels("alpha", nil)
 	both := []core.Platform{linuxX64, macosARM}
 	cases := []struct {
@@ -58,6 +60,7 @@ func TestMatchJob(t *testing.T) {
 }
 
 func TestRunnerNameAlwaysValid(t *testing.T) {
+	t.Parallel()
 	for _, d := range []string{"alpha", "", "Ünïcode Host", "--x--", strings.Repeat("long-name", 20), "a"} {
 		n := RunnerName(d)
 		if !core.NamePattern.MatchString(n) || !strings.HasPrefix(n, "tm-") {
@@ -70,6 +73,7 @@ func TestRunnerNameAlwaysValid(t *testing.T) {
 }
 
 func TestDenied(t *testing.T) {
+	t.Parallel()
 	pats := []string{"evil/*", "Baney75/Secret"}
 	for repo, want := range map[string]bool{
 		"evil/thing":     true,
@@ -88,6 +92,7 @@ func TestDenied(t *testing.T) {
 }
 
 func TestCheckContextAndTruncate(t *testing.T) {
+	t.Parallel()
 	if got := CheckContext(core.CheckJob{ID: "build", Name: "Build and test"}); got != "tentmaker/Build and test" {
 		t.Fatal(got)
 	}

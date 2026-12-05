@@ -257,6 +257,7 @@ func (w testWriter) Write(p []byte) (int, error) {
 }
 
 func TestDaemonEndToEnd(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, nil)
 	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
@@ -445,6 +446,7 @@ func TestDaemonAutoUpdateRestarts(t *testing.T) {
 // without the marker a bad binary would never roll back (review r1 partB
 // sol-F4).
 func TestDaemonAutoUpdateNeedsItsMarker(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Update.Auto = true; c.Mesh.Enabled = false })
 	// A non-empty directory where the marker goes: every write fails.
 	if err := os.MkdirAll(filepath.Join(r.paths.State, "update-pending.json", "x"), 0o755); err != nil {
@@ -483,6 +485,7 @@ func writeMarker(t *testing.T, r *rig, age time.Duration, to string) string {
 // the service manager; once the update is 2 minutes old, the next start
 // rolls back and exits so the previous binary runs.
 func TestDaemonRollsBackAnUnhealthyUpdate(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Mesh.Enabled = false })
 	marker := writeMarker(t, r, 3*time.Minute, "1.2.3")
 	r.launch()
@@ -506,6 +509,7 @@ func TestDaemonRollsBackAnUnhealthyUpdate(t *testing.T) {
 }
 
 func TestDaemonClearsMarkerOnceHealthy(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Mesh.Enabled = false })
 	marker := writeMarker(t, r, 10*time.Second, "1.2.3")
 	r.start()
@@ -523,6 +527,7 @@ func TestDaemonClearsMarkerOnceHealthy(t *testing.T) {
 
 // A version that was rolled back is never auto-applied again.
 func TestDaemonSkipsARolledBackVersion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Update.Auto = true; c.Mesh.Enabled = false })
 	if err := os.MkdirAll(r.paths.State, 0o755); err != nil {
 		t.Fatal(err)
@@ -545,6 +550,7 @@ func TestDaemonSkipsARolledBackVersion(t *testing.T) {
 // started after the last zero-jobs check would be cut off by the restart
 // right after (review r1 partB sol-F5).
 func TestDaemonAutoUpdateHoldsAdmissionAcrossTheSwap(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Update.Auto = true; c.Mesh.Enabled = false })
 	freeDuringApply := atomic.Int32{}
 	freeDuringApply.Store(-1)
@@ -573,6 +579,7 @@ func TestDaemonAutoUpdateHoldsAdmissionAcrossTheSwap(t *testing.T) {
 }
 
 func TestDaemonAutoUpdateWaitsForJobs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Update.Auto = true; c.Mesh.Enabled = false })
 	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
@@ -601,6 +608,7 @@ func (t forgeArchives) RoundTrip(r *http.Request) (*http.Response, error) {
 // A check job gets its source from the control API's relay, which streams
 // what the broker fetched with the forge token; the job never sees the token.
 func TestDaemonChecksRelay(t *testing.T) {
+	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	r := newRig(t, func(c *config.Config) {
 		c.Mesh.Enabled = false
@@ -719,6 +727,7 @@ func TestPlannerLogsSkippedJobs(t *testing.T) {
 }
 
 func TestStatusRuntime(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Mesh.Enabled = false })
 	r.start()
 	defer r.stop()
@@ -772,6 +781,7 @@ func TestOpenFDsCountsANewFile(t *testing.T) {
 // is no job's gets 404 rather than an entry; the control API serves none of
 // it.
 func TestDaemonServesActionsCache(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the Actions cache runs on Linux only")
 	}

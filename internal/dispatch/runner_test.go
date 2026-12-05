@@ -19,6 +19,7 @@ import (
 // the runner takes the job, the broker identifies it, the job ends, the
 // worker reports, the broker forgets, the node resets.
 func TestRunnerModeHappyPath(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	j := r.addJob(repoApp)
@@ -91,6 +92,7 @@ func TestRunnerModeHappyPath(t *testing.T) {
 }
 
 func TestTwoWorkersOneJobGetOneRunner(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	a := r.addWorker("alpha", 2)
 	b := r.addWorker("beta", 2)
@@ -106,6 +108,7 @@ func TestTwoWorkersOneJobGetOneRunner(t *testing.T) {
 }
 
 func TestIdleRunnerCountsAgainstDemand(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 5)
 	r.addJob(repoApp)
@@ -118,6 +121,7 @@ func TestIdleRunnerCountsAgainstDemand(t *testing.T) {
 }
 
 func TestTwoBrokersRaceWithClaimer(t *testing.T) {
+	t.Parallel()
 	for _, withClaimer := range []bool{true, false} {
 		r := newRig(t, runnerRepo(repoApp))
 		var c *claimer
@@ -164,6 +168,7 @@ func TestTwoBrokersRaceWithClaimer(t *testing.T) {
 // device name); otherwise the second broker sees the same holder, wins a
 // lease renewal, and grants a duplicate zombie JIT runner to the same worker.
 func TestOneWorkerTwoBrokersGrantsOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	c := &claimer{}
 	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
@@ -198,6 +203,7 @@ func TestOneWorkerTwoBrokersGrantsOnce(t *testing.T) {
 // When the granting broker's forge Grant fails, it releases its broker-held
 // claim so another broker can serve the job instead of stalling until TTL.
 func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	c := &claimer{}
 	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
@@ -236,6 +242,7 @@ func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
 
 // A JIT runner is not bound to its job: GitHub can hand it a fork's job.
 func TestForkJobStolenByOurRunner(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	fork := r.addJob(repoApp, func(j *core.Job) { j.FromFork = true; j.CreatedAt = j.CreatedAt.Add(-time.Minute); j.RunID = 777 })
@@ -291,6 +298,7 @@ func TestForkJobStolenByOurRunner(t *testing.T) {
 }
 
 func TestUnidentifiedBusyRunnerStoppedAfter30s(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	j := r.addJob(repoApp)
@@ -327,6 +335,7 @@ func TestUnidentifiedBusyRunnerStoppedAfter30s(t *testing.T) {
 }
 
 func TestIdleRunnerRemovedAfterTTL(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	j := r.addJob(repoApp)
@@ -360,6 +369,7 @@ func TestIdleRunnerRemovedAfterTTL(t *testing.T) {
 // A runner that ran a job between two checks and ended: the broker can't say
 // which job, so the worker takes nothing from it until it resets.
 func TestQuarantineAndRecovery(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	r.addJob(repoApp)
@@ -401,6 +411,7 @@ func TestQuarantineAndRecovery(t *testing.T) {
 }
 
 func TestBudgetDownshiftDrains(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	src := &source{inner: r.broker}
@@ -438,6 +449,7 @@ func TestBudgetDownshiftDrains(t *testing.T) {
 }
 
 func TestEvictStopsEverything(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	j := r.addJob(repoApp)
@@ -463,6 +475,7 @@ func TestEvictStopsEverything(t *testing.T) {
 }
 
 func TestStartFailureBackoffThenClose(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	w.ex.SetStartErr(errBoom)
@@ -500,6 +513,7 @@ func TestStartFailureBackoffThenClose(t *testing.T) {
 }
 
 func TestExecutorMaxSlotsRespected(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorkerWith("alpha", 4, 1)
 	for i := 0; i < 3; i++ {
@@ -516,6 +530,7 @@ func TestExecutorMaxSlotsRespected(t *testing.T) {
 }
 
 func TestDaemonRestartMidJob(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 3)
 	j1 := r.addJob(repoApp)
@@ -577,6 +592,7 @@ func TestDaemonRestartMidJob(t *testing.T) {
 }
 
 func TestForgeErrorOnOneRepoDoesNotStopOthers(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools))
 	w := r.addWorker("alpha", 4)
 	r.forge.SetErr(fakeforge.MQueuedJobs, repoApp, errBoom)
@@ -610,6 +626,7 @@ func TestForgeErrorOnOneRepoDoesNotStopOthers(t *testing.T) {
 }
 
 func TestPollBacksOffWhenIdle(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	var at []time.Duration
 	seen := 0
@@ -646,6 +663,7 @@ func TestPollBacksOffWhenIdle(t *testing.T) {
 }
 
 func TestRefusedJobsAndRepos(t *testing.T) {
+	t.Parallel()
 	pub := "baney75/public"
 	pubOK := "baney75/public-ok"
 	pubWeak := "baney75/public-weak"
@@ -715,6 +733,7 @@ func TestRefusedJobsAndRepos(t *testing.T) {
 }
 
 func TestPauseAndResume(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	w.w.Pause("presenting")
@@ -735,6 +754,7 @@ func TestPauseAndResume(t *testing.T) {
 }
 
 func TestUnknownStateCountsAsRunning(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	r.addJob(repoApp)
@@ -757,6 +777,7 @@ func TestUnknownStateCountsAsRunning(t *testing.T) {
 }
 
 func TestSilentWorkerLosesItsRunners(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 1)
 	j := r.addJob(repoApp)
@@ -787,6 +808,7 @@ func TestSilentWorkerLosesItsRunners(t *testing.T) {
 }
 
 func TestShutdownLeavesBusyRunnersAndDropsIdleOnes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	j1 := r.addJob(repoApp)
@@ -831,6 +853,7 @@ func TestShutdownLeavesBusyRunnersAndDropsIdleOnes(t *testing.T) {
 }
 
 func TestFailingSourceDoesNotStopTheNext(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	other := NewBroker(BrokerOptions{Config: testConfig("down"), Now: r.clk.Now})
@@ -857,6 +880,7 @@ func TestFailingSourceDoesNotStopTheNext(t *testing.T) {
 // status is read: exactly one grant (the reservation is taken under the
 // lock before any forge call).
 func TestConcurrentWorkNeverOverServes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	r.addJob(repoApp)
 	if err := r.broker.Tick(bg); err != nil {

@@ -73,6 +73,7 @@ func actionsOffer(repo string, safe, drain bool) core.WorkOffer {
 }
 
 func TestActionsAccessFollowsTheCacheDecision(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	ex.SetCachesRepos(true)
 	ex.SetActionsCache(t.TempDir())
@@ -142,6 +143,7 @@ func TestActionsAccessFollowsTheCacheDecision(t *testing.T) {
 }
 
 func TestAnotherRepoClosesTheActionsCache(t *testing.T) {
+	t.Parallel()
 	svc := newFakeActions()
 	w := &Worker{o: WorkerOptions{ActionsCache: svc}, log: slog.New(slog.DiscardHandler)}
 	app := trustKey(core.CacheRepo{Forge: "github", Repo: repoApp})
@@ -168,6 +170,7 @@ func TestAnotherRepoClosesTheActionsCache(t *testing.T) {
 // grant before it starts, its spec points at the service, and the grant is
 // revoked when the job ends.
 func TestRunnerJobGetsAnActionsGrant(t *testing.T) {
+	t.Parallel()
 	repo := config.Repo{Name: repoApp, Mode: "runner"}
 	r := newRig(t, repo)
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "trunk", ForkPolicy: "off"})
@@ -199,6 +202,7 @@ func TestRunnerJobGetsAnActionsGrant(t *testing.T) {
 }
 
 func TestPublicRepoKeepsGitHubsCache(t *testing.T) {
+	t.Parallel()
 	repo := config.Repo{Name: repoApp, Mode: "runner", AllowPublic: true}
 	r := newRig(t, repo)
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", Public: true, ForkPolicy: "approve_all"})
@@ -224,6 +228,7 @@ func TestPublicRepoKeepsGitHubsCache(t *testing.T) {
 }
 
 func TestFailedBootRevokesTheGrant(t *testing.T) {
+	t.Parallel()
 	repo := config.Repo{Name: repoApp, Mode: "runner"}
 	r := newRig(t, repo)
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", ForkPolicy: "off"})
@@ -247,6 +252,7 @@ func TestFailedBootRevokesTheGrant(t *testing.T) {
 }
 
 func TestGrantFailureFallsBackToGitHub(t *testing.T) {
+	t.Parallel()
 	repo := config.Repo{Name: repoApp, Mode: "runner"}
 	r := newRig(t, repo)
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", ForkPolicy: "off"})
@@ -271,6 +277,7 @@ func TestGrantFailureFallsBackToGitHub(t *testing.T) {
 // A daemon restart forgets every grant; the worker grants its running jobs
 // again from state.json.
 func TestRestartRegrantsRunningJobs(t *testing.T) {
+	t.Parallel()
 	repo := config.Repo{Name: repoApp, Mode: "runner"}
 	r := newRig(t, repo)
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", ForkPolicy: "off"})
@@ -304,6 +311,7 @@ func TestRestartRegrantsRunningJobs(t *testing.T) {
 // any grant of read or more runs, the worker keeps other repos off the
 // device (review first-F1, second-S1).
 func TestActionsWriteWaitsForConfirmation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		took func(*core.Job) // nil: the job it was granted for
@@ -367,6 +375,7 @@ func TestActionsWriteWaitsForConfirmation(t *testing.T) {
 }
 
 func TestBrokerMarksGitHubComOffersOnly(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		forge config.Forge
@@ -399,6 +408,7 @@ func runnerRec(name, ref string) *jobRec {
 // Jobs share the runner uid, so a PR job can pass as the main writer
 // beside it: the writer is held to read until it ends (review second-S1).
 func TestPRJobHoldsTheMainWriter(t *testing.T) {
+	t.Parallel()
 	ex, svc := fakeexec.New("fake", 0, linuxX64), newFakeActions()
 	ex.SetActionsCache(t.TempDir())
 	w := &Worker{o: WorkerOptions{ActionsCache: svc}, log: slog.New(slog.DiscardHandler), now: time.Now,

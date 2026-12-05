@@ -21,6 +21,7 @@ func (r *rig) archiveCount() int {
 // is revoked, the check gets an error status, and it is offered again
 // (review r1 partA sol-F5).
 func TestUnstartedCheckGrantExpires(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	src := &source{inner: r.broker, loseOffers: 1}
@@ -75,6 +76,7 @@ func TestUnstartedCheckGrantExpires(t *testing.T) {
 // A check whose offers keep getting lost is offered again twice, then left
 // with its error status.
 func TestUnstartedCheckGrantRetriesAreBounded(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	src := &source{inner: r.broker, loseOffers: 100}
@@ -104,6 +106,7 @@ func TestUnstartedCheckGrantRetriesAreBounded(t *testing.T) {
 // expired grant is, instead of getting a final error status that nothing
 // clears but a new push (review r1 partA first-F2).
 func TestCheckThatFailedToStartIsOfferedAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	w.ex.FailStarts(errors.New("image pull timed out"))
@@ -129,6 +132,7 @@ func TestCheckThatFailedToStartIsOfferedAgain(t *testing.T) {
 // A check that keeps failing to start ends with an error status after the
 // retries.
 func TestCheckThatNeverStartsEndsInError(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	w.ex.SetStartErr(errors.New("no space left on device"))
@@ -147,6 +151,7 @@ func TestCheckThatNeverStartsEndsInError(t *testing.T) {
 // A check that ran and ended without a result still gets its error status
 // and is not offered again.
 func TestStartedCheckWithoutResultIsFinal(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))

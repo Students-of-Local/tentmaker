@@ -50,6 +50,7 @@ func failJob(t *testing.T, r *rig, wr *wrig, log string, tests *runs.TestResults
 
 // The JUnit cases the executor found reach the run recorder with the log.
 func TestWorkerRecordsTests(t *testing.T) {
+	t.Parallel()
 	r, wr, rec := debugRig(t, runnerRepo(repoApp))
 	tr := runs.TestResults{Files: []string{"runner/_work/app/report.xml"},
 		Cases: []runs.TestCase{{Suite: "pkg", Name: "TestParse", Status: runs.TestFailed, Message: "want 1", Source: runs.SourceJUnit}}}
@@ -68,6 +69,7 @@ func TestWorkerRecordsTests(t *testing.T) {
 // ended, holds its slot, keeps the repo's jobs off the device, can be
 // debugged, and is cleaned up when its grace ends.
 func TestWorkerKeepsFailedSandbox(t *testing.T) {
+	t.Parallel()
 	r, wr, rec := debugRig(t, keepRepo(repoApp, "10m"))
 	name := failJob(t, r, wr, failedDiag, nil)
 	if !called(wr.ex, "Keep", name) || called(wr.ex, "Clean", name) || !wr.ex.Kept(name) {
@@ -137,6 +139,7 @@ func TestWorkerKeepsFailedSandbox(t *testing.T) {
 
 // The owner can end the grace early.
 func TestWorkerReleaseKept(t *testing.T) {
+	t.Parallel()
 	r, wr, _ := debugRig(t, keepRepo(repoApp, "1h"))
 	name := failJob(t, r, wr, failedDiag, nil)
 	if err := wr.w.ReleaseKept("tm-nobody"); !errors.Is(err, ErrNotKept) {
@@ -154,6 +157,7 @@ func TestWorkerReleaseKept(t *testing.T) {
 // Only a job that failed on its own is kept, and only where the executor
 // can keep it.
 func TestWorkerKeepsOnlyFailures(t *testing.T) {
+	t.Parallel()
 	r, wr, _ := debugRig(t, keepRepo(repoApp, "10m"))
 	name := failJob(t, r, wr, "[x] Job result after all job steps finish: Succeeded\n", nil)
 	if called(wr.ex, "Keep", name) || !called(wr.ex, "Clean", name) {
@@ -170,6 +174,7 @@ func TestWorkerKeepsOnlyFailures(t *testing.T) {
 
 // A hard guard (evict) cleans up a kept sandbox at once.
 func TestWorkerEvictReleasesKept(t *testing.T) {
+	t.Parallel()
 	r, wr, _ := debugRig(t, keepRepo(repoApp, "1h"))
 	name := failJob(t, r, wr, failedDiag, nil)
 	wr.budget.set(core.Decision{Profile: "off", Evict: true, Reasons: []string{"free disk below 5GiB"}})
@@ -181,6 +186,7 @@ func TestWorkerEvictReleasesKept(t *testing.T) {
 
 // The broker offers no work for a repo a device keeps a sandbox of.
 func TestBrokerSkipsKeptRepo(t *testing.T) {
+	t.Parallel()
 	req := core.WorkRequest{Kept: []core.CacheRepo{{Forge: "github", Repo: "O/App"}}}
 	if !keptRepo(req, "github", "o/app") || keptRepo(req, "github", "o/other") || keptRepo(req, "gitea", "o/app") {
 		t.Fatal("keptRepo")
@@ -190,6 +196,7 @@ func TestBrokerSkipsKeptRepo(t *testing.T) {
 // A kept job that had its repo's cache pins no cache, so the device still
 // takes other repos' jobs (it would otherwise take none for the grace).
 func TestKeptCachedJobLetsOtherReposIn(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	ex.SetCachesRepos(true)
 	j := heldBy(repoApp)

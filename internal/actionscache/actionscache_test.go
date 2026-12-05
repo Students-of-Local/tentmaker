@@ -417,6 +417,7 @@ func TestRefScoping(t *testing.T) {
 // main. Write waits for the broker's confirmation of the job the runner
 // took, and the claim never counts (review first-F1).
 func TestWriteNeedsConfirmation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, Options{})
 	forged := token(rw("refs/heads/main"), rw("refs/heads/dev"))
 	main := Binding{Job: "tm-main-1", Repo: repo, Ref: BranchScope("main"), Default: BranchScope("main"), Access: Write, Store: h.store}
@@ -620,6 +621,7 @@ func TestRangeGet(t *testing.T) {
 }
 
 func TestUploadCaps(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, Options{MaxEntry: 100, MaxJob: 150})
 	j := h.job("tm-a-1", BranchScope("main"), BranchScope("main"), Write, token(rw("refs/heads/main")))
 	var c createResp
@@ -1042,6 +1044,7 @@ func TestSavesEvictTheLeastRecentlyUsedAtTheBudget(t *testing.T) {
 // An entry being downloaded is never evicted. When the space it pins
 // leaves no room, the save is refused instead, as a warning.
 func TestDownloadPinsEntry(t *testing.T) {
+	t.Parallel()
 	const mib = 1 << 20
 	const budget = 64 * mib
 	c := newClock()
@@ -1107,6 +1110,7 @@ func TestDownloadPinsEntry(t *testing.T) {
 // Concurrent saves never push the repo's entries past the budget, and
 // the folder ends holding exactly the index's files. Run with -race.
 func TestConcurrentSavesStayInBudget(t *testing.T) {
+	t.Parallel()
 	const budget = 8000
 	h := newHarness(t, Options{})
 	root, err := h.store.ActionsRoot(repo, true)

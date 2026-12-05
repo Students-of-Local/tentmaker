@@ -27,6 +27,7 @@ func rec(id, repo, concl string, startMin int, durS int) Record {
 }
 
 func TestStoreBoundsAndLogs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := Open(dir, 3)
 	for i := range 5 {
@@ -70,6 +71,7 @@ func TestStoreBoundsAndLogs(t *testing.T) {
 }
 
 func TestStoreLogTailIsBoundedAndRedacted(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 10)
 	var big bytes.Buffer
 	for big.Len() < LogTailBytes*2 {
@@ -98,6 +100,7 @@ func TestStoreLogTailIsBoundedAndRedacted(t *testing.T) {
 }
 
 func TestStoreRejectsBadIDAndReplaces(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 10)
 	if err := s.Add(Record{ID: "../etc/passwd"}, []byte("x")); err == nil {
 		t.Fatal("a path id was accepted")
@@ -115,6 +118,7 @@ func TestStoreRejectsBadIDAndReplaces(t *testing.T) {
 }
 
 func TestStoreCorruptFileMovedAside(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, historyFile), []byte("{not json"), 0o644)
 	s := Open(dir, 10)
@@ -130,6 +134,7 @@ func TestStoreCorruptFileMovedAside(t *testing.T) {
 }
 
 func TestStoreConcurrentAdds(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 50)
 	var wg sync.WaitGroup
 	for i := range 40 {

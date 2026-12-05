@@ -171,6 +171,7 @@ func TestCheckDev(t *testing.T) {
 }
 
 func TestCheckTimeout(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
@@ -316,6 +317,7 @@ func TestDownloadTamperedRefuses(t *testing.T) {
 }
 
 func TestDownloadUnsafeEntries(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]entry{
 		"traversal": {{name: "tentmaker", body: "B"}, {name: "../escaped", body: "X"}},
 		"nested":    {{name: "a/../../escaped", body: "X"}},

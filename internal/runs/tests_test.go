@@ -15,6 +15,7 @@ func tested(id, sha, ref, concl string, at int, total int, failures ...string) R
 }
 
 func TestStoreTests(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 10)
 	if err := s.PutTests("tm-box-1", TestResults{Cases: []TestCase{{Name: "A", Status: TestFailed}}}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("PutTests before the record = %v", err)

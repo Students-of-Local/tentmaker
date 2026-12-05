@@ -13,6 +13,7 @@ import (
 // default fake reports the job, which once hid that every real GitHub job
 // was stopped or quarantined its device (review r1 partA first-F1, sol-F1).
 func TestRunnerModeLikeGitHub(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		fn   func(*testing.T)
@@ -40,8 +41,6 @@ func TestRunnerModeLikeGitHub(t *testing.T) {
 		{"FailingSourceDoesNotStopTheNext", TestFailingSourceDoesNotStopTheNext},
 		{"ConcurrentWorkNeverOverServes", TestConcurrentWorkNeverOverServes},
 	}
-	rigLikeGitHub = true
-	defer func() { rigLikeGitHub = false }()
 	for _, tc := range tests {
 		t.Run(tc.name, tc.fn)
 	}
@@ -70,6 +69,7 @@ func startedRunner(t *testing.T) (*rig, *wrig, core.Job, string) {
 // A job shorter than 30 s, seen busy once, settles with no stop and no
 // quarantine.
 func TestShortJobLikeGitHubSettles(t *testing.T) {
+	t.Parallel()
 	r, w, j, name := startedRunner(t)
 	if err := r.forge.Take(name, j.ID); err != nil {
 		t.Fatal(err)
@@ -95,6 +95,7 @@ func TestShortJobLikeGitHubSettles(t *testing.T) {
 // A job that starts and ends between two monitor passes is never seen busy.
 // The runner is gone; the job it was granted for names it, so it settles.
 func TestUnseenJobLikeGitHubSettles(t *testing.T) {
+	t.Parallel()
 	r, w, j, name := startedRunner(t)
 	if err := r.forge.Take(name, j.ID); err != nil {
 		t.Fatal(err)
@@ -112,6 +113,7 @@ func TestUnseenJobLikeGitHubSettles(t *testing.T) {
 
 // A runner that ran some other job, never seen, still fails closed.
 func TestUnseenOtherJobLikeGitHubQuarantines(t *testing.T) {
+	t.Parallel()
 	r, w, _, name := startedRunner(t)
 	other := r.addJob(repoApp, func(j *core.Job) { j.Name = "other" })
 	if err := r.forge.Take(name, other.ID); err != nil {

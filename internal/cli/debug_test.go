@@ -124,7 +124,7 @@ func debugFixture(t *testing.T, root bool) (*fixture, *fakeDebug) {
 	f := newFixture(t)
 	f.setUp()
 	// Set before the server starts: its handler reads isRoot.
-	f.isRoot = root
+	f.isRoot.Store(root)
 	f.serveControl()
 	h := f.daemon.hist()
 	now := time.Now()

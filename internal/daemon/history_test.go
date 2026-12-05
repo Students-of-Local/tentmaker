@@ -18,6 +18,7 @@ import (
 // control API lists it, serves its log and reruns its run through the
 // local broker's forge.
 func TestDaemonRunHistory(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) {
 		c.Mesh.Enabled = false
 		c.Alerts = []config.Alert{{URLSecret: "no-such-secret", On: "failure"}}
@@ -81,6 +82,7 @@ type plainExec struct{ core.Executor }
 // record is a failure with the test output (redacted), the failure alert
 // fires, and wait_for_run's look sees the failure and the tail.
 func TestDaemonForgeResult(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, func(c *config.Config) {
 		c.Mesh.Enabled = false
 		c.Alerts = []config.Alert{{URLSecret: "no-such-secret", On: "failure"}}

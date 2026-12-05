@@ -207,7 +207,7 @@ var mutating = [][]string{
 func TestNonRootExits3WithRerunHint(t *testing.T) {
 	for _, args := range mutating {
 		f := newFixture(t)
-		f.isRoot = false
+		f.isRoot.Store(false)
 		code := f.run(canary, args...)
 		if code != ExitRoot {
 			t.Errorf("%v: exit %d, want 3 (%s)", args, code, f.stderr)
@@ -231,7 +231,7 @@ func TestNonRootExits3WithRerunHint(t *testing.T) {
 		}
 	}
 	f := newFixture(t)
-	f.isRoot = false
+	f.isRoot.Store(false)
 	f.env.GOOS = "windows"
 	f.run("", "resume")
 	if !strings.Contains(f.stderr.String(), "PowerShell as Administrator") {
@@ -242,7 +242,7 @@ func TestNonRootExits3WithRerunHint(t *testing.T) {
 func TestReadOnlyCommandsNeedNoRoot(t *testing.T) {
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = false
+	f.isRoot.Store(false)
 	for _, args := range [][]string{{"status"}, {"pool"}, {"budget"}, {"repo", "list"}, {"schedule", "list"}, {"doctor"}, {"logs"}, {"version"}, {"update", "--check"}, {"migrate", f.root}} {
 		code := f.run("", args...)
 		if code == ExitRoot {
@@ -382,6 +382,7 @@ func TestHelpForEveryCommand(t *testing.T) {
 // TestJSONForEveryCommand: --json prints one JSON object on stdout, for
 // successes and errors alike.
 func TestJSONForEveryCommand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.serveControl()
 	cases := [][]string{
@@ -705,6 +706,7 @@ func TestLogs(t *testing.T) {
 }
 
 func TestUpdateHealthAndRollback(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.setUp()
 	f.up.newer = true
@@ -815,10 +817,11 @@ func TestDaemonCommand(t *testing.T) {
 
 // TestMCPController drives the Controller through mcp.Serve over a pipe.
 func TestMCPController(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.setUp()
 	// Set before the server starts: its handler reads isRoot.
-	f.isRoot = false
+	f.isRoot.Store(false)
 	f.serveControl()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -859,7 +862,7 @@ func TestMCPController(t *testing.T) {
 	if res == nil || res["isError"] != true || !strings.Contains(mustJSON(res), "not running as root") {
 		t.Errorf("pause without root %v", r)
 	}
-	f.isRoot = true
+	f.isRoot.Store(true)
 	r = call(4, "tools/call", map[string]any{"name": "pause", "arguments": map[string]any{"reason": "call"}})
 	if res, _ = r["result"].(map[string]any); res == nil || res["isError"] == true || len(f.daemon.paused) != 1 {
 		t.Errorf("pause as root %v %v", r, f.daemon.paused)
@@ -899,9 +902,10 @@ func TestFixturePathsAreTemp(t *testing.T) {
 
 // The MCP update tool says passing a channel switches the device to it.
 func TestMCPUpdateSwitchesChannel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = true
+	f.isRoot.Store(true)
 	f.up.newer = true
 	f.svc.installed = true
 	f.serveControl()
@@ -936,7 +940,7 @@ func TestMCPUpdateSwitchesChannel(t *testing.T) {
 
 func TestSetupMacOSGuestsFlag(t *testing.T) {
 	f := newFixture(t)
-	f.isRoot = true
+	f.isRoot.Store(true)
 	if code := f.run("", "setup", "--yes", "--json", "--no-mesh", "--no-gh", "--no-service", "--macos-guests"); code != ExitOK {
 		t.Fatalf("exit %d %s %s", code, f.stdout, f.stderr)
 	}
@@ -960,7 +964,7 @@ func TestDoctorAsUserSkipsSandboxChecks(t *testing.T) {
 		built++
 		return nil, []core.Problem{{Check: "podman socket", What: "not readable as this user", Fix: "run sudo tentmaker setup"}}
 	}
-	f.isRoot = false
+	f.isRoot.Store(false)
 	f.run("", "doctor", "--json")
 	if built != 0 {
 		t.Errorf("user doctor built the executors %d times", built)
@@ -980,7 +984,7 @@ func TestDoctorAsUserSkipsSandboxChecks(t *testing.T) {
 		t.Errorf("user doctor does not say the sandbox checks were skipped: %v", out["checks"])
 	}
 
-	f.isRoot = true
+	f.isRoot.Store(true)
 	f.run("", "doctor", "--json")
 	if built != 1 || !strings.Contains(f.stdout.String(), `"check":"podman socket"`) {
 		t.Errorf("root doctor built the executors %d times and did not report their problem:\n%s", built, f.stdout)

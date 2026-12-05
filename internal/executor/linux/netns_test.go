@@ -15,6 +15,7 @@ import (
 )
 
 func TestPastaArgs(t *testing.T) {
+	t.Parallel()
 	got := strings.Join(PastaArgs(77), " ")
 	want := "--config-net --quiet --no-map-gw -T " + strconv.Itoa(RelayPort) + "," + strconv.Itoa(CachePort) + " -U none -t none -u none 77"
 	if got != want {
@@ -41,6 +42,7 @@ func unitIndex(f *fakeHost, unit string) int {
 }
 
 func TestStartJobNetns(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, v.e.Start(context.Background(), spec("job-ns", "")))
@@ -109,6 +111,7 @@ func TestStartJobNetns(t *testing.T) {
 }
 
 func TestStartRefusesWithoutNetns(t *testing.T) {
+	t.Parallel()
 	jobStarted := func(v *env, name string) bool { return unitIndex(v.f, unitName(name)) >= 0 }
 	for _, c := range []struct {
 		name, want string
@@ -174,6 +177,7 @@ func TestStartRefusesWithoutNetns(t *testing.T) {
 }
 
 func TestPreflightAndInstallNeedPasta(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	must(t, os.Remove(v.o.Paths.Pasta))
@@ -191,6 +195,7 @@ func TestPreflightAndInstallNeedPasta(t *testing.T) {
 }
 
 func TestResetStopsJobNetns(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	v.f.respond = func(c Cmd) (Result, error) {
@@ -209,6 +214,7 @@ func TestResetStopsJobNetns(t *testing.T) {
 }
 
 func TestUplinkCgroup(t *testing.T) {
+	t.Parallel()
 	e := New(Options{Paths: Paths{CgroupControllers: "/sys/fs/cgroup/cgroup.controllers"}})
 	if got := e.UplinkCgroup("tm-abc-1"); got != "/sys/fs/cgroup/tentmaker.slice/tentmaker-uplink-tm-abc-1.service" {
 		t.Fatalf("UplinkCgroup = %q", got)
@@ -219,6 +225,7 @@ func TestUplinkCgroup(t *testing.T) {
 }
 
 func TestWriteJobResolvConfPreservesInode(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	must(t, v.e.writeJobResolvConf())
 	st1, err := os.Stat(v.e.jobResolvConf())
@@ -247,6 +254,7 @@ func TestWriteJobResolvConfPreservesInode(t *testing.T) {
 }
 
 func TestCheckStoreAndResetBatchPodmanPrune(t *testing.T) {
+	t.Parallel()
 	v := resetEnv(t, "")
 	must(t, v.e.Reset(context.Background()))
 	wipeCalls := 0
@@ -266,6 +274,7 @@ func TestCheckStoreAndResetBatchPodmanPrune(t *testing.T) {
 }
 
 func TestPollStepStartsFastAndCaps(t *testing.T) {
+	t.Parallel()
 	var got []time.Duration
 	var step time.Duration
 	for i := 0; i < 6; i++ {

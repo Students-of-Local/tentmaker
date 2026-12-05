@@ -13,6 +13,7 @@ import (
 // silicon Mac's linux VM), or even an "amd64" one, with no status and no log
 // (review r1 partA second-F4).
 func TestHostedLabelsMatchAnyArch(t *testing.T) {
+	t.Parallel()
 	src := "on: push\njobs:\n" +
 		"  any:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n" +
 		"  arm:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: make\n" +

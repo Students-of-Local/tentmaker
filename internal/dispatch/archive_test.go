@@ -89,6 +89,7 @@ func realArchiveForge(t *testing.T, kind, token string) (core.StatusForge, []str
 // The bundle a worker receives, which travels into the sandbox, carries no
 // forge token for any forge kind.
 func TestCheckBundleCarriesNoForgeToken(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"github", "github-redirect", "forgejo", "gitlab"} {
 		t.Run(kind, func(t *testing.T) {
 			token := "forge-token-" + strings.ReplaceAll(kind, "-", "") + "-SECRET"
@@ -178,6 +179,7 @@ func brokerRef(t *testing.T, r *rig) string {
 }
 
 func TestArchiveRefOnlyForItsDevice(t *testing.T) {
+	t.Parallel()
 	r, _, _, _ := startOneCheck(t)
 	ref := brokerRef(t, r)
 	var buf bytes.Buffer
@@ -199,6 +201,7 @@ func TestArchiveRefOnlyForItsDevice(t *testing.T) {
 }
 
 func TestArchiveRefDroppedWhenCheckEnds(t *testing.T) {
+	t.Parallel()
 	r, w, _, b := startOneCheck(t)
 	ref := brokerRef(t, r)
 	id := relayID(t, b)
@@ -219,6 +222,7 @@ func TestArchiveRefDroppedWhenCheckEnds(t *testing.T) {
 }
 
 func TestRelayUnknownOrExpiredID(t *testing.T) {
+	t.Parallel()
 	r, w, _, b := startOneCheck(t)
 	var buf bytes.Buffer
 	for _, id := range []string{strings.Repeat("0", 64), "nope", "../../etc/passwd", ""} {
@@ -235,6 +239,7 @@ func TestRelayUnknownOrExpiredID(t *testing.T) {
 }
 
 func TestRelayExpiresWithTheJob(t *testing.T) {
+	t.Parallel()
 	r, w, _, b := startOneCheck(t)
 	id := relayID(t, b)
 	r.clk.Add(r.cfg.Job.MaxDuration.D() + overrunGrace + time.Second)
@@ -247,6 +252,7 @@ func TestRelayExpiresWithTheJob(t *testing.T) {
 // A bundle with a download header, as an older broker sends, never reaches
 // a sandbox.
 func TestWorkerRefusesBundleWithCredentials(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	w := r.addWorker("alpha", 2)
 	secret := []byte(`{"repo":"o/r","sha":"` + sha1 + `","archive_url":"https://forge.example/a.tar.gz","header":"Authorization: token SECRET","job":{"name":"t"}}`)
@@ -266,6 +272,7 @@ func TestWorkerRefusesBundleWithCredentials(t *testing.T) {
 // its archive or get work as that device while the grant is on record, a
 // restart included; the first node still can (review r2 partS sol-S2-F2).
 func TestGrantsBoundToTheirTailnetNode(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("beta", 2)
 	src := &source{inner: r.broker, node: "nBETA"}

@@ -48,6 +48,7 @@ func offerOf(t *testing.T, resp core.WorkResponse, id int64) core.WorkOffer {
 
 // A private repo with fork PRs off keeps the direct cache: no copy.
 func TestPrivateNoForkRepoKeepsDirectMount(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	j := r.addJob(repoApp)
 	if err := r.broker.Tick(bg); err != nil {
@@ -61,6 +62,7 @@ func TestPrivateNoForkRepoKeepsDirectMount(t *testing.T) {
 // Copy mode is on by default for a repo a fork could reach, and off for a
 // repo that sets no_cache_copy and for any lent device.
 func TestNoCopyForLentOrOptedOut(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		info  core.RepoInfo
@@ -113,6 +115,7 @@ func TestNoCopyForLentOrOptedOut(t *testing.T) {
 // jobs: no direct job of it, no other repo's job and no check job. Under a
 // plain hold, copy jobs wait.
 func TestBrokerOffersOnlyCopyJobsUnderCopyHold(t *testing.T) {
+	t.Parallel()
 	pub := &core.CacheRepo{Forge: "github", Repo: repoPub, Copy: true}
 	app := &core.CacheRepo{Forge: "github", Repo: repoApp}
 	appCopy := &core.CacheRepo{Forge: "github", Repo: repoApp, Copy: true}
@@ -162,6 +165,7 @@ func TestBrokerOffersOnlyCopyJobsUnderCopyHold(t *testing.T) {
 // Trusted. A fork's job is neither. Cleared is resent for 10 minutes, also
 // after a broker restart.
 func TestEndedRunnerClearedAfterVerdict(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	ja, jb, jc := r.addJob(repoPub), r.addJob(repoPub), r.addJob(repoPub)
 	if err := r.broker.Tick(bg); err != nil {
@@ -213,6 +217,7 @@ func TestEndedRunnerClearedAfterVerdict(t *testing.T) {
 // can run code another branch put there, so it is neither confirmed
 // Trusted nor cleared, though it is no fork's.
 func TestOnlyOwnCodeEventsVouch(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	push := r.addJob(repoPub)
 	prt := r.addJob(repoPub, func(j *core.Job) { j.Event = core.EventPullRequestTarget })
@@ -249,6 +254,7 @@ func TestOnlyOwnCodeEventsVouch(t *testing.T) {
 // A runner the forge deleted unused, idle past its TTL or ended without a
 // job, is cleared: the forge showed it online and idle as it deleted it.
 func TestIdleRemovedRunnerIsCleared(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	ja, jb := r.addJob(repoPub), r.addJob(repoPub)
 	if err := r.broker.Tick(bg); err != nil {
@@ -289,6 +295,7 @@ func TestIdleRemovedRunnerIsCleared(t *testing.T) {
 // A lent device's runner is never Trusted or cleared, even on its own
 // repo's job: the copy rules are for the owner's devices.
 func TestLentRunnerIsNeverTrusted(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	j := r.addJob(repoApp)
 	if err := r.broker.Tick(bg); err != nil {
@@ -326,6 +333,7 @@ func TestLentRunnerIsNeverTrusted(t *testing.T) {
 // it gone) or still runs it (the delete is refused and the next check
 // catches the fork).
 func TestRunnerThatTookAForkJobIsNotCleared(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		ended   bool // the worker reported it ended: the verdict deletes it
@@ -401,6 +409,7 @@ func TestRunnerThatTookAForkJobIsNotCleared(t *testing.T) {
 // No offer carries both the cache and a copy of it, whatever the repo's
 // settings, its opt-out, the job or the device.
 func TestOfferNeverHasBothCaches(t *testing.T) {
+	t.Parallel()
 	for _, info := range []core.RepoInfo{{ForkPolicy: "off"}, {ForkPolicy: "approve_all"}, {Public: true, ForkPolicy: "off"},
 		{Public: true, ForkPolicy: "approve_all"}} {
 		for _, opt := range []bool{false, true} {
@@ -432,6 +441,7 @@ func TestOfferNeverHasBothCaches(t *testing.T) {
 // as unused when the forge later shows it registered and idle: its job
 // stays unknown, so the device is quarantined.
 func TestRunnerSeenBusyIsNotClearedAsUnused(t *testing.T) {
+	t.Parallel()
 	r := copyRig(t)
 	j := r.addJob(repoPub)
 	if err := r.broker.Tick(bg); err != nil {

@@ -19,10 +19,6 @@ import (
 	"github.com/baney75/tentmaker/internal/core"
 )
 
-// streamFn, when set, answers fakeHost.Stream for the sandbox tests;
-// they don't run in parallel.
-var streamFn func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error)
-
 const sbx = "sbx-0123456789ab"
 
 func sandboxSpec() core.ExecSpec {
@@ -39,6 +35,7 @@ func running(c Cmd) (Result, error) {
 }
 
 func TestStartSandbox(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
@@ -96,6 +93,7 @@ func TestStartSandbox(t *testing.T) {
 }
 
 func TestStartSandboxRefusesAndUndoes(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	s := sandboxSpec()
@@ -127,6 +125,7 @@ func TestStartSandboxRefusesAndUndoes(t *testing.T) {
 }
 
 func TestSandboxExecArgs(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
@@ -134,13 +133,12 @@ func TestSandboxExecArgs(t *testing.T) {
 	}
 	v.f.respond = running
 	var stdinGot string
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		b, _ := io.ReadAll(stdin)
 		stdinGot = string(b)
 		io.WriteString(stdout, "out")
 		return 42, nil
 	}
-	defer func() { streamFn = nil }()
 	argv := []string{"echo", "$HOME", "it's", "${PATH}", "a b"}
 	var out bytes.Buffer
 	code, err := v.e.Exec(context.Background(), sbx, core.SandboxExec{Argv: argv, Dir: "src", Timeout: time.Minute},
@@ -197,17 +195,17 @@ func TestSandboxExecArgs(t *testing.T) {
 }
 
 func TestSandboxExecFailsClosed(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
 		t.Fatal(err)
 	}
 	streams := 0
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		streams++
 		return 0, nil
 	}
-	defer func() { streamFn = nil }()
 	req := core.SandboxExec{Argv: []string{"true"}}
 
 	// Not running.
@@ -245,16 +243,16 @@ func TestSandboxExecFailsClosed(t *testing.T) {
 }
 
 func TestSandboxExecStopsItsUnitWhenCut(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
 		t.Fatal(err)
 	}
 	v.f.respond = running
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		return -1, errors.New("systemd-run: signal: killed")
 	}
-	defer func() { streamFn = nil }()
 	if _, err := v.e.Exec(context.Background(), sbx, core.SandboxExec{Argv: []string{"sleep", "1000"}}, nil, io.Discard, io.Discard); err == nil {
 		t.Fatal("no error")
 	}
@@ -301,6 +299,7 @@ func holderExited(stops bool) (respond func(Cmd) (Result, error), live func() bo
 // inside the sandbox). Clean then stops the whole slice and keeps the
 // limits, the namespace and the folder until nothing in it runs.
 func TestSandboxCleanStopsCommandsThatOutliveTheHolder(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
@@ -357,6 +356,7 @@ func TestSandboxCleanStopsCommandsThatOutliveTheHolder(t *testing.T) {
 // Reset runs only when no job runs, so a sandbox's command or slice left
 // then is stopped, and a reset that can't stop it is refused.
 func TestResetStopsSandboxLeftovers(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	respond, _ := holderExited(false)
@@ -384,6 +384,7 @@ func TestResetStopsSandboxLeftovers(t *testing.T) {
 // A dash in a slice's name nests it, so a sandbox's name is exactly sbx-
 // and 12 hex digits: no sandbox's slice can hold another's.
 func TestSandboxNameIsExact(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	v.f.respond = running
@@ -406,6 +407,7 @@ func TestSandboxNameIsExact(t *testing.T) {
 
 // Dir is relative to the sandbox's work folder and stays inside it.
 func TestSandboxExecDirStaysInTheWorkFolder(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
@@ -413,11 +415,10 @@ func TestSandboxExecDirStaysInTheWorkFolder(t *testing.T) {
 	}
 	v.f.respond = running
 	streams := 0
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		streams++
 		return 0, nil
 	}
-	defer func() { streamFn = nil }()
 	for _, dir := range []string{"/etc", "../../..", "src/../../.."} {
 		if _, err := v.e.Exec(context.Background(), sbx, core.SandboxExec{Argv: []string{"true"}, Dir: dir}, nil, io.Discard, io.Discard); err == nil {
 			t.Errorf("exec in %q", dir)
@@ -432,18 +433,18 @@ func TestSandboxExecDirStaysInTheWorkFolder(t *testing.T) {
 // out, and systemd-run then returns an exit code the command never chose.
 // Exec reports that as an error, not an exit.
 func TestSandboxExecCutOffIsAnError(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { streamFn = nil }()
 	req := core.SandboxExec{Argv: []string{"sleep", "1000"}, Timeout: time.Minute}
 
 	// The sandbox is stopped (removed, or its TTL ran out) while the
 	// command runs.
 	v.f.respond = running
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		v.f.respond = func(c Cmd) (Result, error) {
 			if c.Path == "systemctl" && len(c.Args) > 0 && c.Args[0] == "show" {
 				return Result{Stdout: "ActiveState=inactive\nLoadState=loaded\n"}, nil
@@ -460,7 +461,7 @@ func TestSandboxExecCutOffIsAnError(t *testing.T) {
 	v.f.respond = running
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	v.e.o.Now = func() time.Time { return now }
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		now = now.Add(time.Minute)
 		return 143, nil
 	}
@@ -470,7 +471,7 @@ func TestSandboxExecCutOffIsAnError(t *testing.T) {
 
 	// A command that ends on its own, in time, in a running sandbox,
 	// returns its exit code.
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		now = now.Add(59 * time.Second)
 		return 3, nil
 	}
@@ -482,6 +483,7 @@ func TestSandboxExecCutOffIsAnError(t *testing.T) {
 // A command whose unit starts after Stop found the slice empty must not
 // outlive the Stop, and one asked for after it is refused (review sol-F1).
 func TestSandboxStopWaitsForALaunchInFlight(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), sandboxSpec()); err != nil {
@@ -527,7 +529,7 @@ func TestSandboxStopWaitsForALaunchInFlight(t *testing.T) {
 		return running(c)
 	}
 	launch := make(chan struct{})
-	streamFn = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	v.f.streamRaw = func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 		close(launch)
 		<-emptyChecked
 		mu.Lock()
@@ -540,7 +542,6 @@ func TestSandboxStopWaitsForALaunchInFlight(t *testing.T) {
 			return 0, nil
 		}
 	}
-	defer func() { streamFn = nil }()
 	execErr := make(chan error, 1)
 	go func() {
 		_, err := v.e.Exec(context.Background(), sbx, core.SandboxExec{Argv: []string{"sleep", "1000"}}, nil, io.Discard, io.Discard)

@@ -46,6 +46,7 @@ func waitStarted(t *testing.T, w *wrig) {
 // worker: the broker sweeps a worker silent for 2 minutes. A starting job
 // still holds its slot (review r1 partA sol-F4).
 func TestSlowStartKeepsHeartbeat(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	w.async = true
@@ -106,6 +107,7 @@ func (s *holdingSource) Work(ctx context.Context, req core.WorkRequest) (core.Wo
 // A Hold that counted zero jobs means no job starts until release, even an
 // offer that passed admission before the hold (review r2 partA sol-F1).
 func TestHoldDuringOfferBlocksStart(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	src := &holdingSource{source: &source{inner: r.broker}, w: w.w}

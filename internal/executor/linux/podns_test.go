@@ -33,6 +33,7 @@ func resetEnv(t *testing.T, probe string) *env {
 }
 
 func TestResetStartsPodmanNamespaceFirst(t *testing.T) {
+	t.Parallel()
 	v := resetEnv(t, "")
 	must(t, v.e.Reset(context.Background()))
 	cmds := v.f.commands()
@@ -105,6 +106,7 @@ func TestResetStartsPodmanNamespaceFirst(t *testing.T) {
 }
 
 func TestResetRefusesPodmanNamespace(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, probe, want string
 		pause             string // pause.pid's content; "" keeps the fake pause process
@@ -163,6 +165,7 @@ func setNetns(t *testing.T, v *env, pid int, ns string) {
 // own, the way Start makes a job's, and starts both the user manager and
 // tentmaker-podns.service in it.
 func TestResetGivesPodmanItsOwnNetworkNamespace(t *testing.T) {
+	t.Parallel()
 	v := resetEnv(t, "")
 	must(t, v.e.Reset(context.Background()))
 	cmds := v.f.commands()
@@ -213,6 +216,7 @@ func TestResetGivesPodmanItsOwnNetworkNamespace(t *testing.T) {
 // Doctor says so when the user manager or the pause process sits in the
 // host's network namespace (after a reboot, before the first reset).
 func TestPreflightReportsPodmanInHostNetns(t *testing.T) {
+	t.Parallel()
 	for _, pid := range []int{testManagerPID, testPausePID} {
 		v := newEnv(t)
 		v.installed(t)

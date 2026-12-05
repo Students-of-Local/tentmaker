@@ -40,6 +40,7 @@ func copyWorker(r *rig, src func(core.WorkSource) core.WorkSource) *wrig {
 // one of them, to an executor that makes copies. A copy job gets no Actions
 // cache. Tests 17 and 19 of the copy spec; "old broker" is part of 18.
 func TestCopyHoldIsExclusive(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	ex.SetCachesRepos(true)
 	ex.SetCopiesCaches(true)
@@ -140,6 +141,7 @@ func TestCopyHoldIsExclusive(t *testing.T) {
 // A lent device's worker clears CacheCopy from every offer, even an
 // owner-trust lend whose broker sent it. Test 18 of the copy spec.
 func TestWorkerNoCopyOnALentDevice(t *testing.T) {
+	t.Parallel()
 	for _, lent := range []bool{false, true} {
 		r := copyRig(t)
 		wr := copyWorker(r, func(b core.WorkSource) core.WorkSource {
@@ -166,6 +168,7 @@ func TestWorkerNoCopyOnALentDevice(t *testing.T) {
 // its sandbox is kept before the verdict. A direct job has no copy. Test
 // cases 2 to 6 of the copy spec, and 14's restart mid-job.
 func TestCopySettledWhenItsJobEnds(t *testing.T) {
+	t.Parallel()
 	stopped := "the job was stopped: stopped by the broker"
 	for _, tc := range []struct {
 		name, repo, why          string // why: the discard's, "" for a promotion, "-" for no copy

@@ -37,6 +37,7 @@ func (r *recorder) all() ([]runs.Record, [][]byte) {
 // step from the runner's log, the use sampled while it ran, and the log
 // read before Clean took the job's folder.
 func TestWorkerRecordsEndedJob(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	rec := &recorder{}
 	wr := &wrig{name: "alpha", budget: &budget{d: admit(2)}, dir: t.TempDir(), sources: []core.WorkSource{r.broker}, runs: rec}
@@ -96,6 +97,7 @@ func TestWorkerRecordsEndedJob(t *testing.T) {
 
 // A job Tentmaker stops is cancelled, with why in the note.
 func TestWorkerRecordsStoppedJob(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	rec := &recorder{}
 	wr := &wrig{name: "alpha", budget: &budget{d: admit(2)}, dir: t.TempDir(), sources: []core.WorkSource{r.broker}, runs: rec}
@@ -115,6 +117,7 @@ func TestWorkerRecordsStoppedJob(t *testing.T) {
 }
 
 func TestFreeSlot(t *testing.T) {
+	t.Parallel()
 	w := &Worker{}
 	w.st.Jobs = []*jobRec{{Slot: 1}, {Slot: 3}}
 	if n := w.freeSlotLocked(); n != 2 {
@@ -124,6 +127,7 @@ func TestFreeSlot(t *testing.T) {
 
 // The broker names queued runner jobs by sha and pending checks by context.
 func TestBrokerQueued(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	r.addJob(repoApp, func(j *core.Job) { j.HeadSHA = sha1; j.RunID = 5 })
 	r.addJob(repoApp, func(j *core.Job) { j.HeadSHA = sha2; j.Name = "other"; j.RunID = 6 })
@@ -195,6 +199,7 @@ func endJob(t *testing.T, r *rig, wr *wrig) (core.Job, string) {
 // it over: a log not up yet is tried again, then sent without one (the
 // record keeps the diag log); a result it can't read is given up on.
 func TestBrokerForgeReports(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	rp := &reports{}
 	r.broker.o.Reports = rp

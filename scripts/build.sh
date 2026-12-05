@@ -37,30 +37,21 @@ main() {
 	cd "$root"
 	ldflags="-s -w -X github.com/baney75/tentmaker/internal/cli.Version=$version"
 	rm -f "$out"/tentmaker_*.tar.gz "$out"/tentmaker_*.zip "$out/SHA256SUMS"
+	pids=""
 	for os in linux darwin windows; do
 		for arch in amd64 arm64; do
-			name=tentmaker_${os}_${arch}
-			dir=$stage/$name
-			mkdir -p "$dir"
-			bin=tentmaker
-			[ "$os" = windows ] && bin=tentmaker.exe
-			echo "building $name" >&2
-			CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$dir/$bin" ./cmd/tentmaker
-			cp LICENSE "$dir/"
-			files="$bin LICENSE"
-			if [ -f README.md ]; then
-				cp README.md "$dir/"
-				files="$files README.md"
-			fi
-			# Files sit at the archive's top level, owned by root.
-			# shellcheck disable=SC2086 # $files is a fixed list of plain names
-			if [ "$os" = windows ]; then
-				(cd "$dir" && zip -q -X "$out/$name.zip" $files)
-			else
-				(cd "$dir" && tar_create "$out/$name.tar.gz" $files)
-			fi
+			build_target "$os" "$arch" "$stage" "$out" "$ldflags" &
+			pids="$pids $!"
 		done
 	done
+	rc=0
+	# shellcheck disable=SC2086 # $pids is a whitespace-separated list of PIDs
+	for pid in $pids; do
+		wait "$pid" || rc=1
+	done
+	if [ "$rc" -ne 0 ]; then
+		exit "$rc"
+	fi
 
 	cd "$out"
 	if command -v sha256sum >/dev/null 2>&1; then
@@ -69,6 +60,34 @@ main() {
 		shasum -a 256 tentmaker_*.tar.gz tentmaker_*.zip > SHA256SUMS
 	fi
 	echo "wrote $(wc -l < SHA256SUMS | tr -d ' ') archives and SHA256SUMS to $out" >&2
+}
+
+build_target() {
+	os=$1
+	arch=$2
+	stage=$3
+	out=$4
+	ldflags=$5
+	name=tentmaker_${os}_${arch}
+	dir=$stage/$name
+	mkdir -p "$dir"
+	bin=tentmaker
+	[ "$os" = windows ] && bin=tentmaker.exe
+	echo "building $name" >&2
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$dir/$bin" ./cmd/tentmaker
+	cp LICENSE "$dir/"
+	files="$bin LICENSE"
+	if [ -f README.md ]; then
+		cp README.md "$dir/"
+		files="$files README.md"
+	fi
+	# Files sit at the archive's top level, owned by root.
+	# shellcheck disable=SC2086 # $files is a fixed list of plain names
+	if [ "$os" = windows ]; then
+		(cd "$dir" && zip -q -X "$out/$name.zip" $files)
+	else
+		(cd "$dir" && tar_create "$out/$name.tar.gz" $files)
+	fi
 }
 
 # tar_create OUT FILES...: a gzip tar with numeric root ownership. GNU and

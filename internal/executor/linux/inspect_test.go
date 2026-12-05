@@ -11,6 +11,7 @@ import (
 )
 
 func TestJobUsageFromCgroup(t *testing.T) {
+	t.Parallel()
 	en := newEnv(t)
 	cg := filepath.Join(en.dir, Slice, unitName("tm-box-1"))
 	must(t, os.MkdirAll(cg, 0o755))
@@ -29,6 +30,7 @@ func TestJobUsageFromCgroup(t *testing.T) {
 }
 
 func TestJobLogFromJobFolder(t *testing.T) {
+	t.Parallel()
 	en := newEnv(t)
 	diag := filepath.Join(en.e.jobsDir(), "tm-box-1", "runner", "_diag")
 	must(t, os.MkdirAll(diag, 0o755))

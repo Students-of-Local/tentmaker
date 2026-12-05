@@ -74,6 +74,7 @@ func (h *fenceHost) snapshot() ([]bool, *fakeexec.Executor) {
 // out, the old executors stayed, and jobs kept running under the weaker
 // policy. Review r1 partB sol-F1.
 func TestDaemonReloadAllowLANRebuildsExecutors(t *testing.T) {
+	t.Parallel()
 	h := &fenceHost{rulesLAN: true}
 	r := newRig(t, func(c *config.Config) { c.Guards.AllowLAN = true })
 	r.executors = h.factory
