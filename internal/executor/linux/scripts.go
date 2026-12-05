@@ -34,12 +34,13 @@ exec ./run.sh
 // one process, so a job container couldn't fork. Give create and run a real
 // limit unless the caller set one.
 //
-// It also undoes the Actions cache rename for containers (patch.go): the
+// It also handles the Actions cache rename for containers (patch.go): the
 // runner passes -e ACTIONS_RESULTS_ORL and -e ACTIONS_CACHE_ORL, holding
-// GitHub's service, to container steps and job containers, which can't
-// reach the device's cache. The shim exports their values under the usual
-// names and passes those by name too, so no value lands in argv.
-// Everything else goes through unchanged.
+// GitHub's service, to container steps and job containers. When
+// TENTMAKER_CONTAINER_CACHE_URL is set (podnet's cache bridge is active for
+// this job), the shim points containers at Tentmaker's local cache via
+// host.containers.internal; otherwise it gives containers GitHub's values
+// back. Everything else goes through unchanged and no value lands in argv.
 const dockerShimTemplate = `#!/bin/bash
 # Tentmaker docker shim. Installed by tentmaker setup; root-owned, do not edit.
 real=@DOCKER@
@@ -49,17 +50,45 @@ i=0
 case ${args[i]:-} in
   create|run|exec)
     extra=()
+    added_v2=0
     for v in ACTIONS_RESULTS ACTIONS_CACHE; do
       orl=${v}_ORL
       [[ -n ${!orl+set} ]] || continue
       for a in "${args[@]:i+1}"; do
         if [[ $a == "$orl" || $a == "--env=$orl" ]]; then
-          export "${v}_URL=${!orl}"
-          extra+=(-e "${v}_URL")
+          if [[ -n ${TENTMAKER_CONTAINER_CACHE_URL:-} ]]; then
+            export "${v}_URL=${TENTMAKER_CONTAINER_CACHE_URL}"
+            extra+=(-e "${v}_URL")
+            if [[ $added_v2 -eq 0 ]]; then
+              export ACTIONS_CACHE_SERVICE_V2=True
+              extra+=(-e ACTIONS_CACHE_SERVICE_V2)
+              added_v2=1
+            fi
+          else
+            export "${v}_URL=${!orl}"
+            extra+=(-e "${v}_URL")
+          fi
           break
         fi
       done
     done
+    if [[ -n ${TENTMAKER_CONTAINER_CACHE_URL:-} ]]; then
+      base=${TENTMAKER_CONTAINER_CACHE_URL%/}
+      for bv in TURBO_API TENTMAKER_BAZEL_CACHE; do
+        [[ ${!bv:-} == http://127.0.0.1:* ]] || continue
+        has=0
+        for a in "${args[@]:i+1}"; do
+          if [[ $a == "$bv" || $a == "$bv="* || $a == "--env=$bv" || $a == "--env=$bv="* ]]; then
+            has=1
+            break
+          fi
+        done
+        if [[ $has -eq 0 ]]; then
+          export "${bv}=${base}"
+          extra+=(-e "$bv")
+        fi
+      done
+    fi
     pids=(--pids-limit 4096)
     [[ ${args[i]} == exec ]] && pids=()
     for a in "${args[@]:i+1}"; do

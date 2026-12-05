@@ -333,8 +333,9 @@ func init() {
 		"sandbox":   {usageSandbox, (*app).cmdSandbox},
 		"mcp":       {"tentmaker mcp [--root DIR]\n\nStdio MCP server for agents. Register it with: claude mcp add tentmaker -- tentmaker mcp\n\n--root is the one folder sandbox_cp may copy files out of a sandbox into (default: the current folder when the server starts).", (*app).cmdMCP},
 		"version":   {"tentmaker version [--json]", (*app).cmdVersion},
-		"daemon":    {"tentmaker daemon\n\nRun by the service. Not for people.", (*app).cmdDaemon},
-		"check-run": {"tentmaker check-run --out DIR\n\nRuns inside a sandbox: CheckBundle JSON on stdin. Not for people.", (*app).cmdCheckRun},
+		"daemon":       {"tentmaker daemon\n\nRun by the service. Not for people.", (*app).cmdDaemon},
+		"check-run":    {"tentmaker check-run --out DIR\n\nRuns inside a sandbox: CheckBundle JSON on stdin. Not for people.", (*app).cmdCheckRun},
+		"podnet-proxy": {"tentmaker podnet-proxy --listen ADDR --target 127.0.0.1:PORT\n\nRuns inside podman's network namespace to bridge container cache traffic. Not for people.", (*app).cmdPodnetProxy},
 	}
 }
 

@@ -24,12 +24,15 @@ type ProcPeers struct {
 	// Cgroup returns the cgroup folder of a job's uplink unit (it holds
 	// cgroup.procs), or "" when the job has none.
 	Cgroup func(job string) string
+	// PodnetCgroup returns the cgroup folder of podman's shared network
+	// uplink unit, or "" when none is configured.
+	PodnetCgroup func() string
 }
 
 // JobOf is Options.JobOf. remote is the peer's end of a connection the
 // listener accepted, local the listener's.
 func (p ProcPeers) JobOf(remote, local netip.AddrPort, jobs []string) (string, bool) {
-	if !remote.Addr().IsLoopback() || !local.IsValid() || p.Cgroup == nil {
+	if !remote.Addr().IsLoopback() || !local.IsValid() || (p.Cgroup == nil && p.PodnetCgroup == nil) {
 		return "", false
 	}
 	inode, ok := p.socketInode(remote, local)
@@ -37,25 +40,36 @@ func (p ProcPeers) JobOf(remote, local netip.AddrPort, jobs []string) (string, b
 		return "", false
 	}
 	want := "socket:[" + inode + "]"
-	for _, j := range jobs {
-		dir := p.Cgroup(j)
-		if dir == "" {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
-		if err != nil {
-			continue
-		}
-		for _, pid := range strings.Fields(string(data)) {
-			if _, err := strconv.Atoi(pid); err != nil {
-				continue
-			}
-			if p.holds(pid, want) {
+	if p.Cgroup != nil {
+		for _, j := range jobs {
+			if p.cgroupHolds(p.Cgroup(j), want) {
 				return j, true
 			}
 		}
 	}
+	if p.PodnetCgroup != nil && p.cgroupHolds(p.PodnetCgroup(), want) {
+		return PodnetJob, true
+	}
 	return "", false
+}
+
+func (p ProcPeers) cgroupHolds(dir, want string) bool {
+	if dir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
+	if err != nil {
+		return false
+	}
+	for _, pid := range strings.Fields(string(data)) {
+		if _, err := strconv.Atoi(pid); err != nil {
+			continue
+		}
+		if p.holds(pid, want) {
+			return true
+		}
+	}
+	return false
 }
 
 // holds says whether process pid has an fd open on the socket.

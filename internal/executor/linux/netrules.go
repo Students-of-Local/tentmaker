@@ -37,11 +37,14 @@ const NetChain = "TENTMAKER"
 // RelayPort is the source archive relay's loopback port, where check jobs
 // fetch their source archive. CachePort is the GitHub Actions cache
 // service's (internal/actionscache), where runner jobs save and restore.
+// PodcachePort is the TCP bridge inside podnet that forwards container
+// cache traffic (host.containers.internal:7437) to pasta's 127.0.0.1:7436.
 // MeshPort is the peer API's port on every device.
 const (
-	RelayPort = 7435
-	CachePort = 7436
-	MeshPort  = 7433
+	RelayPort    = 7435
+	CachePort    = 7436
+	PodcachePort = 7437
+	MeshPort     = 7433
 )
 
 // Address ranges a job never reaches. LANv4 is dropped by guards.allow_lan;

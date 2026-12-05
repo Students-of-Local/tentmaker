@@ -2,6 +2,14 @@ package daemon
 
 import "github.com/baney75/tentmaker/internal/actionscache"
 
+type podnetUplinker interface {
+	PodnetUplinkCgroup() string
+}
+
 func procPeers(u uplinker) actionscache.ProcPeers {
-	return actionscache.ProcPeers{Proc: u.ProcDir(), Cgroup: u.UplinkCgroup}
+	p := actionscache.ProcPeers{Proc: u.ProcDir(), Cgroup: u.UplinkCgroup}
+	if pu, ok := u.(podnetUplinker); ok {
+		p.PodnetCgroup = pu.PodnetUplinkCgroup
+	}
+	return p
 }

@@ -110,16 +110,18 @@ func azureHeaders(w http.ResponseWriter) {
 }
 
 // blobGrant finds the grant a blob URL's sig names, and checks that the
-// connection belongs to the same job.
+// connection belongs to the same job. Returns the connection's effective
+// grant so a narrowed podnet grant never regains write access.
 func (s *Service) blobGrant(r *http.Request) *grant {
 	g := s.byCapability(r.URL.Query().Get("sig"))
 	if g == nil {
 		return nil
 	}
-	if c := s.jobOf(r); c == nil || c.Job != g.Job {
+	c := s.jobOf(r)
+	if c == nil || c.Job != g.Job {
 		return nil
 	}
-	return g
+	return c
 }
 
 func (s *Service) upload(w http.ResponseWriter, r *http.Request, id string) {
