@@ -44,16 +44,24 @@ Tentmaker gives each repo three local caches automatically:
 - **Container image store** (`<cache_dir>/repos/.containers`): pin stable major/minor
   tags (`python:3.11-trixie`, `node:24-bookworm`) instead of moving or bloated images
   so subsequent runs hit `Already exists` in under 1 second.
-- **GitHub Actions cache** (served locally over loopback): enable `actions/cache`,
-  `setup-node` `cache: npm`, `setup-python` `cache: pip`, or `Swatinem/rust-cache`.
-- **Remote build cache**: point Bazel, Gradle, or Turborepo at Tentmaker's local build
-  cache when the repo uses one.
+- **GitHub Actions cache** (served locally over loopback for host jobs and over
+  `host.containers.internal:7437` for Linux `container:` jobs): enable
+  `actions/cache`, `setup-node` `cache: npm`, `setup-python` `cache: pip`, or
+  `Swatinem/rust-cache`.
+- **Remote build cache** (also bridged to Linux `container:` jobs via
+  `TURBO_API` and `TENTMAKER_BAZEL_CACHE`): point Bazel, Gradle, or Turborepo at
+  Tentmaker's local build cache when the repo uses one.
 - **Repo cache (`$XDG_CACHE_HOME`)**: for Playwright or browser tests, install browsers
   (`npx playwright install chromium-headless-shell`) before the first test step that
   launches a browser; Tentmaker persists `$XDG_CACHE_HOME/ms-playwright` across runs.
 Done when a second run on the same node shows warm layer/cache hits.
 
-### 4. Cut wasted work on pull requests
+### 4. Cut wasted work and BS tests
+- **Audit and cut BS or vacuous tests:** run the sibling
+  [cut-bs-tests](../cut-bs-tests/SKILL.md) skill to delete config-echo,
+  mock-verifies-mock, and duplicate low-signal tests, replace fixed sleeps with
+  deterministic waits, parallelize isolated tests, and confirm every kept or new
+  test proves actual truth instead of vacuous truth.
 - **Cancel superseded runs**: set `concurrency: { group: ..., cancel-in-progress: true }`
   on PR workflows so fresh pushes never queue behind stale commits.
 - **Change-based test selection on PRs, full suite on `main` and nightly**: isolate

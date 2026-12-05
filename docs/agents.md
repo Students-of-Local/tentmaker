@@ -20,6 +20,10 @@ curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/skills/tentm
   -o ~/.claude/skills/tentmaker/SKILL.md
 ```
 
+Two companion skills live in the same `skills/` folder:
+- [skills/tentmaker-ci/SKILL.md](../skills/tentmaker-ci/SKILL.md): speed up CI workflows, caching, parallelism, and pool budgets on Tentmaker.
+- [skills/cut-bs-tests/SKILL.md](../skills/cut-bs-tests/SKILL.md): cut BS, flaky, or redundant tests and enforce actual-truth testing with forced-red proof.
+
 The skill tells the agent to stop and ask you before it spends money, serves a public repo, puts a forge token on a device, writes to your workflow files, or purges a device. It never handles a token itself: for Forgejo, Gitea, Codeberg or GitLab it tells you which token to make and hands you the command that reads it from stdin.
 
 ## Sudo and Administrator
