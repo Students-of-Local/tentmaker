@@ -324,11 +324,11 @@ func TestMCPLogsAndRerun(t *testing.T) {
 	if v := got.(jobLogView); strings.Join(v.Lines, ",") != "b,c" {
 		t.Fatalf("logs = %+v", v)
 	}
-	f.isRoot = false
+	f.isRoot.Store(false)
 	if _, err := (controller{a}).Rerun(context.Background(), "tm-box-1"); err == nil || !strings.Contains(err.Error(), "root") {
 		t.Fatalf("rerun as a user = %v", err)
 	}
-	f.isRoot = true
+	f.isRoot.Store(true)
 	if _, err := (controller{a}).Rerun(context.Background(), "tm-box-1"); err != nil {
 		t.Fatal(err)
 	}

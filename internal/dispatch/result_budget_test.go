@@ -36,6 +36,7 @@ func (s *cappedSource) Work(ctx context.Context, req core.WorkRequest) (core.Wor
 // go out over several requests that each fit the mesh's 1 MiB cap, instead
 // of one request the broker refuses forever (review r1 partA second-F6).
 func TestPendingResultsFitTheRequestCap(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	src := &cappedSource{source: &source{inner: r.broker}}
@@ -63,6 +64,7 @@ func TestPendingResultsFitTheRequestCap(t *testing.T) {
 // without it: the broker would post "the job ended without a result" in
 // place of its real state (review r2 partA first-A2-F1, sol-F2).
 func TestHeldBackResultKeepsItsCheck(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 2)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\nlint\n"))

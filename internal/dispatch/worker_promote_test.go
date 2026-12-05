@@ -54,6 +54,7 @@ func (r *rig) take(name string) {
 // the deadline when no word came. Two vouched copies are both promoted, the
 // last one last. Test cases 7 to 10 of the copy spec.
 func TestCopyWaitsForSiblingVerdict(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		sibling string // what sibling B does once A ended
 		late    bool   // A ends after a minute, so B is removed idle before A's deadline
@@ -119,6 +120,7 @@ func TestCopyWaitsForSiblingVerdict(t *testing.T) {
 // that ended before the broker saw its job; the reset waits for pending
 // copies. Test cases 9 and 14 of the copy spec.
 func TestCopySurvivesWorkerRestart(t *testing.T) {
+	t.Parallel()
 	r, wr, a, b := copyPair(t)
 	vouched := func(n string) bool {
 		wr.w.mu.Lock()
@@ -184,6 +186,7 @@ func TestCopySurvivesWorkerRestart(t *testing.T) {
 // vouchLocked marks only runners already in Exposed, by source and name,
 // and a runner the broker doesn't trust taints the epoch's copies.
 func TestVouchMarksOnlyExposedRunners(t *testing.T) {
+	t.Parallel()
 	w := &Worker{}
 	w.st.Exposed = map[string]bool{"s\x00a": false, "s\x00b": false, "t\x00c": false}
 	w.vouchLocked("s", []core.RunnerJob{{Runner: "a", Trusted: true}, {Runner: "x", Trusted: true}}, []string{"c", "y"})
@@ -212,6 +215,7 @@ func (c *refusingCopier) SettleCopy(context.Context, string, core.CacheRepo, boo
 // A promotion the executor refuses is settled all the same: never retried,
 // never logged as promoted.
 func TestCopyRefusalIsADiscard(t *testing.T) {
+	t.Parallel()
 	logs := &logBuf{}
 	ex := &refusingCopier{Executor: fakeexec.New("fake", 0, linuxX64)}
 	w := NewWorker(WorkerOptions{Executors: []core.Executor{ex}, Log: slog.New(slog.NewJSONHandler(logs, nil))})
@@ -230,6 +234,7 @@ func TestCopyRefusalIsADiscard(t *testing.T) {
 // waits for that runner's word as well, even when every runner beside it
 // at its job's end is already vouched for.
 func TestCopyWaitsForRunnersStartedAfterItsJob(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	w := NewWorker(WorkerOptions{Executors: []core.Executor{ex}, Log: slog.New(slog.NewJSONHandler(&logBuf{}, nil))})
 	w.st.Exposed = map[string]bool{"s\x00a": true, "s\x00b": false}
@@ -250,6 +255,7 @@ func TestCopyWaitsForRunnersStartedAfterItsJob(t *testing.T) {
 // A runner an older daemon started, before Exposed was recorded, must be
 // vouched for like any other once the new daemon loads its state.
 func TestLoadExposesRunnersFromAnOlderDaemon(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	state := `{"jobs":[{"name":"old-runner","source":"s","kind":"runner"},{"name":"old-check","source":"s","kind":"check"}]}`
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(state), 0o600); err != nil {

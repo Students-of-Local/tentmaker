@@ -19,6 +19,7 @@ func cacheOffer(repo string, safe, drain bool) core.WorkOffer {
 // /proc, so a cache goes only to a device where every job is vouched safe
 // for that repo, and while one job holds it nothing else may start.
 func TestCacheIsExclusiveToOneTrustedRepo(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	e := &execInfo{ex: ex, name: "fake"}
 	w := &Worker{}
@@ -61,6 +62,7 @@ func TestCacheIsExclusiveToOneTrustedRepo(t *testing.T) {
 // untrusted job, a restart or a failed cleanup, no repo gets a cache until
 // the node is reset; a run of one repo's trusted jobs keeps its cache.
 func TestCacheWaitsForAResetAfterAnythingElseRan(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	ex.SetCachesRepos(true)
 	e := &execInfo{ex: ex, name: "fake"}
@@ -110,6 +112,7 @@ func heldBy(repo string) *jobRec {
 
 // One response with two repos' jobs runs both cold instead of declining one.
 func TestMixedOffersRunCold(t *testing.T) {
+	t.Parallel()
 	if !mixedTrust([]core.WorkOffer{cacheOffer(repoApp, true, false), cacheOffer(repoSite, true, false)}) {
 		t.Fatal("two repos are mixed")
 	}
@@ -126,6 +129,7 @@ func TestMixedOffersRunCold(t *testing.T) {
 // once the device is empty and reset, since an executor may keep the
 // repo's data reachable until then.
 func TestBrokerKeepsOtherReposOffACachedDevice(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite), checksRepo(repoApp))
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
@@ -182,6 +186,7 @@ func TestBrokerKeepsOtherReposOffACachedDevice(t *testing.T) {
 // reset: another repo's job, and a drained job of the same repo, are
 // declined, and the reset frees it.
 func TestCacheHoldLastsUntilReset(t *testing.T) {
+	t.Parallel()
 	ex := fakeexec.New("fake", 0, linuxX64)
 	ex.SetCachesRepos(true)
 	e := &execInfo{ex: ex, name: "fake"}
@@ -217,6 +222,7 @@ func TestCacheHoldLastsUntilReset(t *testing.T) {
 // Starting a cached job holds the device; a successful reset frees it, a
 // failed one doesn't.
 func TestResetFreesTheCacheHold(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoApp))
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
@@ -252,6 +258,7 @@ func TestResetFreesTheCacheHold(t *testing.T) {
 // Two repos' jobs offered in one exchange both start, cold, instead of the
 // second being declined for the first's cache.
 func TestOneExchangeOfTwoReposStartsBoth(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite), checksRepo(repoApp))
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
@@ -274,6 +281,7 @@ func TestOneExchangeOfTwoReposStartsBoth(t *testing.T) {
 // Runner mode: while a private, fork-free repo's runner holds its cache,
 // another repo's queued job waits for the device.
 func TestRunnerCacheKeepsOtherReposWaiting(t *testing.T) {
+	t.Parallel()
 	a := config.Repo{Name: repoApp, Mode: "runner", AllowPublic: true}
 	b := config.Repo{Name: repoSite, Mode: "runner", AllowPublic: true}
 	r := newRig(t, a, b)
@@ -307,6 +315,7 @@ func TestRunnerCacheKeepsOtherReposWaiting(t *testing.T) {
 // reset takes nothing while another repo waits, not even its own repo's
 // next job, so it empties and resets instead of keeping the other repo out.
 func TestIdleHoldEmptiesTheDeviceForAWaitingRepo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite), checksRepo(repoApp))
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
@@ -344,6 +353,7 @@ func TestIdleHoldEmptiesTheDeviceForAWaitingRepo(t *testing.T) {
 // ends the hold, so a waiting repo's job starts although the reset keeps
 // failing. A reset that fails before then keeps the hold.
 func TestFailedResetAfterReleaseFreesTheHold(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite), checksRepo(repoApp))
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)

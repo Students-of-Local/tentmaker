@@ -69,6 +69,7 @@ func (r *rig) pushAfterPoll(t *testing.T, commits []core.Commit, sha string) tim
 // within 1 s while the repo is active (a job of it runs, or it had a new
 // head in the last 5 minutes). Before, every push waited up to 2 s.
 func TestPickupDelayAfterPush(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	r.cheapBroker()
 	r.addWorker("alpha", 8)
@@ -118,6 +119,7 @@ func (r *rig) pollGapsChecks(d time.Duration) []time.Duration {
 // a head whose jobs all have a status at most every statusRecheck. Before,
 // every poll read every head's statuses: 60 reads a minute here.
 func TestChecksIdleAPICallsPerMinute(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	r.cheapBroker()
 	r.forge.SetFile(repoSite, sha2, ciWorkflow, []byte("test\n"))
@@ -155,6 +157,7 @@ func TestChecksIdleAPICallsPerMinute(t *testing.T) {
 // one that is used up is not asked again before its reset, and fast polls
 // come back once the reset passes.
 func TestPacedPollingNeverStarves(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	pf := r.pacedBroker()
 	r.tick()
@@ -200,6 +203,7 @@ func TestPacedPollingNeverStarves(t *testing.T) {
 // (issue #39) a repo paced 25 minutes to GitHub's reset polled 0.6 s early,
 // was refused, and slept 25 minutes more with a commit waiting.
 func TestRefusedPollAfterLongPaceRetriesSoon(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	pf := r.pacedBroker()
 	r.tick()

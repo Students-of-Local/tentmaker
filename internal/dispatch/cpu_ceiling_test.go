@@ -13,6 +13,7 @@ import (
 // (on battery, a profile change), jobs that start after get the lower
 // ceiling.
 func TestJobCPUCeilingIsThePoolLimit(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	jobCPUs := r.cfg.Job.CPUs
 	w := r.addWorker("alpha", 2)
@@ -74,6 +75,7 @@ func TestJobCPUCeilingIsThePoolLimit(t *testing.T) {
 }
 
 func TestCPUCeilingNeverBelowTheReservation(t *testing.T) {
+	t.Parallel()
 	job := core.Resources{CPUs: 2}
 	for _, tt := range []struct{ ceiling, want float64 }{{0, 2}, {1, 2}, {2, 2}, {4, 4}, {7.5, 7.5}} {
 		if got := core.CPUCeiling(job, tt.ceiling); got != tt.want {
@@ -87,6 +89,7 @@ func TestCPUCeilingNeverBelowTheReservation(t *testing.T) {
 // job keeps job.cpus and slots x job.cpus stays within the budget. Once the
 // cap applies again, new jobs get the pool limit.
 func TestJobCPUCeilingFallsBackWhenThePoolCapFails(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	jobCPUs := r.cfg.Job.CPUs
 	w := r.addWorker("alpha", 2)
@@ -125,6 +128,7 @@ func TestJobCPUCeilingFallsBackWhenThePoolCapFails(t *testing.T) {
 // job at job.cpus, so the worker gives it no ceiling and tells the job
 // job.cpus workers, even though its SetPoolLimit succeeds.
 func TestNoCPUCeilingWithoutAPoolWideCap(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	jobCPUs := r.cfg.Job.CPUs
 	w := r.addWorker("alpha", 2)
@@ -147,6 +151,7 @@ func TestNoCPUCeilingWithoutAPoolWideCap(t *testing.T) {
 // Past job.cpus, TENTMAKER_JOBS leaves each worker 512 MiB of the job's
 // memory, which does not burst with the CPUs; it never drops below job.cpus.
 func TestTestWorkersFitTheJobsMemory(t *testing.T) {
+	t.Parallel()
 	const gib = 1 << 30
 	for _, tt := range []struct {
 		mem           int64
@@ -160,6 +165,7 @@ func TestTestWorkersFitTheJobsMemory(t *testing.T) {
 }
 
 func TestTestWorkersAreTheWholeCPUsOfTheCeiling(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		cpus, ceiling float64
 		want          int

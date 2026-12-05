@@ -16,6 +16,7 @@ func waitingKeys(b *Broker) []string {
 }
 
 func TestWaitingListsJobsNoAwakeDeviceTakes(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	j := r.addJob(repoApp)
 	r.tick()
@@ -61,6 +62,7 @@ func TestWaitingListsJobsNoAwakeDeviceTakes(t *testing.T) {
 }
 
 func TestWaitingSkipsRefusedJobs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	r.addJob(repoApp, func(j *core.Job) { j.FromFork = true })
 	r.addJob(repoApp, func(j *core.Job) { j.Labels = []string{"self-hosted", "linux"} })
@@ -72,6 +74,7 @@ func TestWaitingSkipsRefusedJobs(t *testing.T) {
 }
 
 func TestWaitingCountsFromTheQueueTime(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	r.clk.Add(time.Minute)
 	j := r.addJob(repoApp, func(j *core.Job) { j.CreatedAt = r.clk.Now() })
@@ -84,6 +87,7 @@ func TestWaitingCountsFromTheQueueTime(t *testing.T) {
 }
 
 func TestWaitingCheckJobs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 8)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\nmac:macos\n"))

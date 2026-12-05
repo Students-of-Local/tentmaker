@@ -16,11 +16,14 @@ import (
 )
 
 func (f *fakeHost) Stream(ctx context.Context, c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if fn := streamFn; fn != nil { // a sandbox test's
+	f.mu.Lock()
+	raw := f.streamRaw
+	f.mu.Unlock()
+	if raw != nil {
 		f.mu.Lock()
 		f.cmds = append(f.cmds, c)
 		f.mu.Unlock()
-		return fn(c, stdin, stdout, stderr)
+		return raw(c, stdin, stdout, stderr)
 	}
 	in, _ := io.ReadAll(stdin)
 	f.mu.Lock()
@@ -56,6 +59,7 @@ func lastSystemdRun(t *testing.T, f *fakeHost) Cmd {
 // credentials go, and a debug command runs in its own sandbox (uid,
 // limits, namespace) with the command on stdin, never in argv.
 func TestKeepAndDebugExec(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -156,6 +160,7 @@ func TestKeepAndDebugExec(t *testing.T) {
 
 // A debug command needs limits and a timeout, and a bad name is refused.
 func TestDebugRefuses(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -175,6 +180,7 @@ func TestDebugRefuses(t *testing.T) {
 // A shell that exits while its stdin (the debug connection) is still open
 // ends at once and cleanly, not after WaitDelay with an error.
 func TestStreamEndsWithOpenStdin(t *testing.T) {
+	t.Parallel()
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("no /bin/sh")
 	}

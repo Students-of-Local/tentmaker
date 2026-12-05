@@ -208,7 +208,7 @@ func called(ex *fakeexec.Executor, method, name string) bool {
 func TestSandboxAccess(t *testing.T) {
 	f := newFixture(t)
 	r := serveSandboxes(t, f, control.Caller{Admin: true, ID: "0"})
-	f.isRoot = false
+	f.isRoot.Store(false)
 	// The token is root's; an ordinary account can't read it. Point the
 	// client at a token path that doesn't exist.
 	f.env.Control.TokenPath = filepath.Join(t.TempDir(), "none")
@@ -266,6 +266,7 @@ func TestSandboxAccess(t *testing.T) {
 }
 
 func TestSandboxCreateCopiesTheWorkTree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	serveSandboxes(t, f, control.Caller{Admin: true, ID: "0"})
 	dir := t.TempDir()

@@ -27,6 +27,7 @@ func syntheticDLL(names ...string) []byte {
 }
 
 func TestPatchWorkerDLL(t *testing.T) {
+	t.Parallel()
 	orig := syntheticDLL("ACTIONS_RESULTS_URL", "ACTIONS_CACHE_URL")
 	got, err := PatchWorkerDLL(orig)
 	if err != nil {
@@ -72,6 +73,7 @@ func TestPatchWorkerDLL(t *testing.T) {
 }
 
 func TestWorkerDLLPinsCoverPinnedRunner(t *testing.T) {
+	t.Parallel()
 	for _, arch := range []string{"x64", "arm64"} {
 		p, _ := PinFor(arch)
 		d, ok := workerDLLPins[p.Version+"-"+p.Arch]
@@ -100,6 +102,7 @@ func withDLL(t *testing.T, v *env, pinOK bool) []byte {
 }
 
 func TestStartRunnerUsesActionsCache(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	orig := withDLL(t, v, true)
@@ -151,6 +154,7 @@ func TestStartRunnerUsesActionsCache(t *testing.T) {
 }
 
 func TestActionsCacheFallsBackOnPinMismatch(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	orig := withDLL(t, v, false)
@@ -178,6 +182,7 @@ func TestActionsCacheFallsBackOnPinMismatch(t *testing.T) {
 }
 
 func TestActionsCacheURLChecked(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{
 		"http://10.0.0.1:7436/", "https://127.0.0.1:7436/", "http://127.0.0.1:7436/\nEVIL=1",
 		"http://user@127.0.0.1:7436/", "http://localhost:7436/", "http://127.0.0.1:7436/?x=1",
@@ -200,6 +205,7 @@ func TestActionsCacheURLChecked(t *testing.T) {
 }
 
 func TestDockerShim(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")

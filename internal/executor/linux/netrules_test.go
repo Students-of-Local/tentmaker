@@ -54,6 +54,7 @@ table inet tentmaker {
 `
 
 func TestNftRules(t *testing.T) {
+	t.Parallel()
 	if got := NftRules(testPolicy); got != testNft {
 		t.Errorf("NftRules:\n%s\nwant:\n%s", got, testNft)
 	}
@@ -82,6 +83,7 @@ func TestNftRules(t *testing.T) {
 }
 
 func TestIptablesRules(t *testing.T) {
+	t.Parallel()
 	want := `#!/bin/sh
 # Written by tentmaker setup; loaded at boot by tentmaker-net.service. nft is missing,
 # so this uses iptables. CI jobs run as tentmaker-runner (uid 1234, rootless
@@ -159,6 +161,7 @@ done
 }
 
 func TestSubIDRanges(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "subuid")
 	must(t, os.WriteFile(p, []byte("alice:100000:65536\n"+User+":165536:65536\nbad\n"+User+":x:1\n"+User+":300000:0\n"+User+":400000:10\n"), 0o644))
 	got, err := subIDRanges(p, User, testUID)
@@ -205,6 +208,7 @@ ff000000000000000000000000000000 08 00000000000000000000000000000000 00 00000000
 `
 
 func TestTailscaleIfacesAndOnLinkV6(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ifs, routes := filepath.Join(dir, "if_inet6"), filepath.Join(dir, "ipv6_route")
 	must(t, os.WriteFile(ifs, []byte(testIfInet6), 0o644))
@@ -270,6 +274,7 @@ const testNftListing = `table inet tentmaker {
 `
 
 func TestCheckNft(t *testing.T) {
+	t.Parallel()
 	for name, out := range map[string]string{"listing": testNftListing, "file": testNft} {
 		if err := checkNft(out, testPolicy); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -323,6 +328,7 @@ func TestCheckNft(t *testing.T) {
 }
 
 func TestReadResolvers(t *testing.T) {
+	t.Parallel()
 	p := filepath.Join(t.TempDir(), "resolv.conf")
 	must(t, os.WriteFile(p, []byte("# x\nnameserver 100.100.100.100\nnameserver fe80::1%eth0\nnameserver ::ffff:10.0.0.2\nsearch tail.ts.net\nnameserver bogus\nnameserver 2001:db8::1\n"), 0o644))
 	var got []string
@@ -351,6 +357,7 @@ func TestReadResolvers(t *testing.T) {
 }
 
 func TestInstallLoadsNetRules(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	ctx := context.Background()
@@ -395,6 +402,7 @@ func TestInstallLoadsNetRules(t *testing.T) {
 }
 
 func TestInstallFallsBackToIptables(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	must(t, os.Remove(v.o.Paths.Nft))
@@ -436,6 +444,7 @@ func TestInstallFallsBackToIptables(t *testing.T) {
 }
 
 func TestInstallRefusesWithoutAFirewall(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	for _, p := range []string{v.o.Paths.Nft, v.o.Paths.Ip6tables} {
@@ -451,6 +460,7 @@ func TestInstallRefusesWithoutAFirewall(t *testing.T) {
 }
 
 func TestUninstallRemovesNetRules(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	ctx := context.Background()
@@ -476,6 +486,7 @@ func TestUninstallRemovesNetRules(t *testing.T) {
 }
 
 func TestNoNetRulesNoJob(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -541,6 +552,7 @@ func TestNoNetRulesNoJob(t *testing.T) {
 // advertised one) and tailscaled on a second interface. Start reloads the
 // rules with them before the job runs; doctor reports them until then.
 func TestStartReloadsStaleNetRules(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -578,6 +590,7 @@ func TestStartReloadsStaleNetRules(t *testing.T) {
 }
 
 func TestUserManagerHidesTailscale(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"After=tailscaled.service", "Slice=tentmaker.slice",
 		"InaccessiblePaths=-/run/tailscale\n", "InaccessiblePaths=-/var/run/tailscale\n", "InaccessiblePaths=-/var/lib/tailscale\n"} {
 		if !strings.Contains(userManagerDropIn, s) {
@@ -592,6 +605,7 @@ func TestUserManagerHidesTailscale(t *testing.T) {
 // open, so Start reloads the rules and the job's resolv.conf with the new
 // one, on either backend.
 func TestStartReloadsOnNewResolver(t *testing.T) {
+	t.Parallel()
 	for _, be := range []string{"nft", "iptables"} {
 		t.Run(be, func(t *testing.T) {
 			v := newEnv(t)
@@ -636,6 +650,7 @@ func TestStartReloadsOnNewResolver(t *testing.T) {
 // shadow's newuidmap reads /etc/subuid entries keyed by the user's name or
 // by its numeric uid, so the fence must cover both.
 func TestStartFencesSubuidsKeyedByUID(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, os.WriteFile(v.o.Paths.Subuid, []byte("alice:100000:65536\n1234:165536:65536\n"+User+":300000:10\n"), 0o644))
@@ -648,6 +663,7 @@ func TestStartFencesSubuidsKeyedByUID(t *testing.T) {
 // With no subordinate range the fence can't name the uids a rootless
 // container's sockets use: no rules load, no job starts, doctor says why.
 func TestNoSubuidsFailClosed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, subuid string }{
 		{"missing", ""},
 		{"other-user", "alice:100000:65536\n"},

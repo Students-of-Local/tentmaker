@@ -66,6 +66,7 @@ func (v *env) hostFixture(t *testing.T) {
 }
 
 func TestInstall(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	ctx := context.Background()
@@ -220,6 +221,7 @@ func TestInstall(t *testing.T) {
 // info, whose rpm and dpkg lookups of each helper's package took about 5 s
 // of every install on GitHub's hosted runners. It still fails closed.
 func TestInstallPodmanCheck(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	v := newEnv(t)
 	v.hostFixture(t)
@@ -256,6 +258,7 @@ func TestInstallPodmanCheck(t *testing.T) {
 }
 
 func TestInstallRefuses(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	v := newEnv(t)
@@ -290,6 +293,7 @@ func TestInstallRefuses(t *testing.T) {
 }
 
 func TestPreflightFailsClosed(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.f.noUser = true
 	v.f.respond = func(c Cmd) (Result, error) { return Result{Code: -1}, errors.New("not here") }
@@ -312,6 +316,7 @@ func TestPreflightFailsClosed(t *testing.T) {
 }
 
 func TestUninstall(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.hostFixture(t)
 	ctx := context.Background()
@@ -348,6 +353,7 @@ func TestUninstall(t *testing.T) {
 }
 
 func TestInstallWSLDisablesContainerFirewall(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	v := newEnv(t)
 	v.hostFixture(t)

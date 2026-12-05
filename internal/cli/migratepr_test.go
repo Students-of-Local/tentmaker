@@ -133,11 +133,17 @@ func (p *fakePRs) openOrUpdate(pr core.PullRequest) core.PullRequestResult {
 	return r
 }
 
-// daemonPRs lets the fake daemon open pull requests with "its" token.
-var daemonPRs = &fakePRs{}
+// daemonPRs lets each fake daemon open pull requests with "its" token
+// without sharing state across parallel tests.
+var daemonPRs sync.Map // *fakeDaemon -> *fakePRs
+
+func (d *fakeDaemon) prs() *fakePRs {
+	p, _ := daemonPRs.LoadOrStore(d, &fakePRs{})
+	return p.(*fakePRs)
+}
 
 func (d *fakeDaemon) OpenPR(ctx context.Context, pr core.PullRequest) (core.PullRequestResult, error) {
-	return daemonPRs.openOrUpdate(pr), nil
+	return d.prs().openOrUpdate(pr), nil
 }
 
 func gitFixture(t *testing.T) (*fixture, *fakeGit, *fakePRs, string) {
@@ -162,6 +168,7 @@ func gitFixture(t *testing.T) (*fixture, *fakeGit, *fakePRs, string) {
 }
 
 func TestMigratePRCreatesThenUpdates(t *testing.T) {
+	t.Parallel()
 	f, g, prs, wf := gitFixture(t)
 	f.ghValue = canary
 	if code := f.run("", "migrate", "--pr", "--json"); code != ExitOK {
@@ -241,10 +248,10 @@ func TestMigratePRRefusesADirtyTree(t *testing.T) {
 }
 
 func TestMigratePRWithTheServiceToken(t *testing.T) {
+	t.Parallel()
 	f, g, _, _ := gitFixture(t)
 	f.setUp()
 	f.serveControl()
-	before := len(daemonPRs.bodies)
 	if code := f.run("", "migrate", "--pr", "--all", "--json"); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.stdout)
 	}
@@ -252,13 +259,14 @@ func TestMigratePRWithTheServiceToken(t *testing.T) {
 	if m["token_source"] != "service" || m["all"] != true || g.pushes != 1 {
 		t.Fatalf("%v", m)
 	}
-	body := daemonPRs.bodies[before]
+	body := f.daemon.prs().bodies[0]
 	if !strings.Contains(body, "| `[self-hosted, tentmaker, linux]` |") || !strings.Contains(body, "made with `--all`") {
 		t.Fatalf("--all body:\n%s", body)
 	}
 }
 
 func TestMigratePRWithNoToken(t *testing.T) {
+	t.Parallel()
 	f, g, _, _ := gitFixture(t)
 	if code := f.run("", "migrate", "--pr", "--json"); code != ExitFailed {
 		t.Fatalf("exit %d\n%s", code, f.stdout)

@@ -22,6 +22,7 @@ func hasProblem(ps []core.Problem, sub string) bool {
 // and the memory budget, its executor takes nothing new, and the stop is
 // retried until the executor confirms it (review r1 partA sol-F2).
 func TestFailedStopKeepsJobCounted(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	j := r.addJob(repoApp)
@@ -80,6 +81,7 @@ func TestFailedStopKeepsJobCounted(t *testing.T) {
 // A job whose Clean fails leaves a runner behind; its executor takes
 // nothing new until a Clean or a reset succeeds.
 func TestFailedCleanBlocksExecutor(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	w := r.addWorker("alpha", 2)
 	j := r.addJob(repoApp)

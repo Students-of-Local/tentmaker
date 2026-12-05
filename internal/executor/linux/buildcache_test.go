@@ -11,6 +11,7 @@ import (
 )
 
 func TestStartRunnerUsesBuildCache(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	withDLL(t, v, true)

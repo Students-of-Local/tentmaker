@@ -49,6 +49,7 @@ func relayID(t *testing.T, b core.CheckBundle) string {
 }
 
 func TestChecksModeEndToEnd(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 8)
 	for _, sha := range []string{sha1, sha2, sha3, sha4, sha5} {
@@ -154,6 +155,7 @@ func TestChecksModeEndToEnd(t *testing.T) {
 }
 
 func TestChecksAuthorsListAndForgejoDir(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite, "friend"))
 	w := r.addWorker("alpha", 4)
 	r.forge.SetFile(repoSite, sha1, ".forgejo/workflows/ci.yaml", []byte("test\n"))
@@ -174,6 +176,7 @@ func TestChecksAuthorsListAndForgejoDir(t *testing.T) {
 }
 
 func TestChecksBranches(t *testing.T) {
+	t.Parallel()
 	repo := checksRepo(repoSite)
 	repo.Branches = []string{"release", "e2e", "gone"}
 	r := newRig(t, repo)
@@ -202,6 +205,7 @@ func TestChecksBranches(t *testing.T) {
 
 // A finished check's log stays on the broker, so a failed status can be read.
 func TestChecksLogKept(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 4)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
@@ -233,6 +237,7 @@ func TestChecksLogKept(t *testing.T) {
 }
 
 func TestChecksWorkerSilentGetsErrorStatus(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
@@ -264,6 +269,7 @@ func TestChecksWorkerSilentGetsErrorStatus(t *testing.T) {
 
 // A result the broker never acknowledged survives a worker restart.
 func TestUnackedResultSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	src := &source{inner: r.broker}
@@ -291,6 +297,7 @@ func TestUnackedResultSurvivesRestart(t *testing.T) {
 }
 
 func TestChecksStatusPostRetried(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	w := r.addWorker("alpha", 1)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
@@ -310,6 +317,7 @@ func TestChecksStatusPostRetried(t *testing.T) {
 }
 
 func TestSecretsNeverLogged(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp), checksRepo(repoSite))
 	w := r.addWorker("alpha", 4)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
@@ -339,6 +347,7 @@ func TestSecretsNeverLogged(t *testing.T) {
 }
 
 func TestCheckLogsPruned(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	dir := filepath.Join(r.bdir, "checks")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -368,6 +377,7 @@ func TestCheckLogsPruned(t *testing.T) {
 // claims are keyed per commit and job, and held by the granting broker, so
 // a worker that asks both brokers can't win the same check from each.
 func TestTwoBrokersChecksRunOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	c := &claimer{}
 	ba := r.newBroker(testConfig("alpha", checksRepo(repoSite)), t.TempDir(), c)
@@ -431,6 +441,7 @@ func TestTwoBrokersChecksRunOnce(t *testing.T) {
 // ignored (fork PR heads, outside authors) forever, so a busy public repo
 // grew the map with every fork push for as long as the daemon ran.
 func TestChecksNotedCommitsArePruned(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, checksRepo(repoSite))
 	notedFor := func() int {
 		r.broker.mu.Lock()

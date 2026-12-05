@@ -13,6 +13,7 @@ import (
 
 // A job that leaves a FIFO as result.json must not hang the daemon.
 func TestCheckResultFIFO(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	out := filepath.Join(v.e.jobDir("chk-fifo"), "out")

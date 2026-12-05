@@ -43,9 +43,10 @@ type fakeHost struct {
 	// 0 means the default, testNetnsPID.
 	netnsPID int
 	// stream answers Stream (debug commands and shells); stdins keeps what
-	// each was given.
-	stream func(c Cmd, in []byte, out io.Writer) (int, error)
-	stdins []string
+	// each was given. streamRaw lets sandbox tests handle raw stdin/stderr.
+	stream    func(c Cmd, in []byte, out io.Writer) (int, error)
+	streamRaw func(c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error)
+	stdins    []string
 	// Each PodnsUnit start writes pause into pauseFile, as podman does
 	// when it makes its pause process: "" writes testPausePID, "none"
 	// writes nothing (no pause process came up).
@@ -435,6 +436,7 @@ func findUnit(t *testing.T, f *fakeHost, unit string) Cmd {
 }
 
 func TestStartRunner(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	var stdinSeen []byte
@@ -527,6 +529,7 @@ func TestStartRunner(t *testing.T) {
 }
 
 func TestStartCheck(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	if err := v.e.Start(context.Background(), spec("chk-001", core.KindCheck)); err != nil {
@@ -557,6 +560,7 @@ func TestStartCheck(t *testing.T) {
 // the copy is stale, so Start refreshes it (root-owned, 0755) when it
 // differs from the daemon's binary.
 func TestStartCheckRefreshesGuestBinary(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	src := filepath.Join(v.dir, "daemon-bin")
 	must(t, os.WriteFile(src, []byte("tentmaker v1"), 0o755))
@@ -602,6 +606,7 @@ func TestStartCheckRefreshesGuestBinary(t *testing.T) {
 }
 
 func TestStartRefuses(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	bad := []core.ExecSpec{}
@@ -661,6 +666,7 @@ func showResponder(active, load string, fail bool) func(c Cmd) (Result, error) {
 }
 
 func TestState(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, os.Mkdir(v.e.jobDir("job-here"), 0o700))
@@ -691,6 +697,7 @@ func TestState(t *testing.T) {
 }
 
 func TestStopAndClean(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, v.e.Start(context.Background(), spec("job-one", "")))
@@ -727,6 +734,7 @@ func TestStopAndClean(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, os.Mkdir(v.e.jobDir("job-dir"), 0o700))
@@ -745,6 +753,7 @@ func TestList(t *testing.T) {
 }
 
 func TestSetPoolLimit(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	ctx := context.Background()
 	must(t, v.e.SetPoolLimit(ctx, core.Resources{MemoryBytes: 8 << 30, CPUs: 4}, core.Resources{MemoryBytes: 2 << 30, CPUs: 2}))
@@ -761,6 +770,7 @@ func TestSetPoolLimit(t *testing.T) {
 }
 
 func TestReset(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, os.WriteFile(v.e.baselinePath(), []byte("dbus.socket\npodman.service\npodman.socket\n"), 0o600))
@@ -813,6 +823,7 @@ func TestReset(t *testing.T) {
 }
 
 func TestCheckResult(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -869,6 +880,7 @@ func TestCheckResult(t *testing.T) {
 }
 
 func TestRedact(t *testing.T) {
+	t.Parallel()
 	if got := redact("boom "+string(secret)+" end", secret); strings.Contains(got, "S3CRET") {
 		t.Fatal(got)
 	}
@@ -878,6 +890,7 @@ func TestRedact(t *testing.T) {
 }
 
 func TestPlatforms(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	if p := v.e.Platforms(); len(p) != 1 || p[0] != (core.Platform{OS: "linux", Arch: "x64"}) {
 		t.Fatalf("%v", p)
@@ -903,6 +916,7 @@ func TestPlatforms(t *testing.T) {
 // OOMPolicy=stop) or "check-run wrote no result.json" (the OOM killer
 // picked check-run itself).
 func TestCheckResultOutOfMemory(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()

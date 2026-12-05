@@ -82,7 +82,7 @@ func TestJSONOneLineOffATerminal(t *testing.T) {
 // TestJSONErrorSaysNotOK: a caller that checks "ok" reads an error as one.
 func TestJSONErrorSaysNotOK(t *testing.T) {
 	f := newFixture(t)
-	f.isRoot = false
+	f.isRoot.Store(false)
 	if code := f.run("", "setup", "--yes", "--json"); code == ExitOK {
 		t.Fatalf("setup without root exited 0")
 	}

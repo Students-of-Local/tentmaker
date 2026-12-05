@@ -47,6 +47,7 @@ func unitEnv(c Cmd) map[string]string {
 // point; the env names only that mount point; the store's root is 0700 and
 // a job with no cache gets none of it.
 func TestRepoCacheIsConfinedToItsJob(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -118,6 +119,7 @@ func TestRepoCacheIsConfinedToItsJob(t *testing.T) {
 // the source folder) match; jobs of the same repo at the same time get
 // different folders.
 func TestSlotsAreStablePerRepo(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -182,6 +184,7 @@ func TestSlotsAreStablePerRepo(t *testing.T) {
 
 // A cache that can't be prepared leaves the job cold, not failed.
 func TestCacheFailureRunsCold(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	root := filepath.Join(v.o.CacheDir, "repos")
@@ -202,6 +205,7 @@ func TestCacheFailureRunsCold(t *testing.T) {
 
 // cache_max = 0 turns the caches off.
 func TestCacheOff(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	v.o.CacheMax = -1
@@ -213,6 +217,7 @@ func TestCacheOff(t *testing.T) {
 }
 
 func TestResetDropsSlots(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	must(t, v.e.Start(context.Background(), cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -232,6 +237,7 @@ func TestResetDropsSlots(t *testing.T) {
 // would hand the template's inode to the CI user); writable files and the
 // top level are copied.
 func TestRunnerBinIsHardLinkedNotChowned(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	tpl, err := filepath.EvalSymlinks(v.e.template())
@@ -303,6 +309,7 @@ func must2(b *testing.B, err error) {
 // Jobs of one repo start together and race for slots; each job name gets
 // back the slot its last run used, whatever order they start in.
 func TestSlotAffinityByJobName(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	ctx := context.Background()
@@ -370,6 +377,7 @@ func withCopies(t *testing.T, v *env, free, minFree int64) (fail *bool, hold *fu
 // A copy that free disk drops under the floor part way through fails, and
 // the job runs cold.
 func TestCopyStopsAtTheDiskFloor(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	free := int64(1 << 40)
@@ -397,6 +405,7 @@ func TestCopyStopsAtTheDiskFloor(t *testing.T) {
 
 // A copy job whose Start fails after its copy was taken leaves no copy.
 func TestFailedStartDropsCopy(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	withCopies(t, v, 1<<40, 0)
@@ -442,6 +451,7 @@ func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 // measures the repo as before; a copy job leaves its repo out of InUse,
 // which names only jobs on a repo's own folder.
 func TestDirectCacheIgnoresCopies(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	withCopies(t, v, 1<<40, 0)
@@ -474,6 +484,7 @@ func TestDirectCacheIgnoresCopies(t *testing.T) {
 // cache, and never gets the container store: not on an idle device, where
 // a direct job would bind it, nor when the repo's store is bound already.
 func TestCopyJobGetsNoContainerStore(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	withCopies(t, v, 1<<40, 0)
 	ctx := context.Background()
@@ -508,6 +519,7 @@ func TestCopyJobGetsNoContainerStore(t *testing.T) {
 // A copy refused for want of disk, or one cp fails, leaves no copy and the
 // job cold (no slot, no bind); settling it then changes nothing.
 func TestCopyFailureRunsCold(t *testing.T) {
+	t.Parallel()
 	for _, cpFails := range []bool{false, true} {
 		v := newEnv(t)
 		v.installed(t)
@@ -537,6 +549,7 @@ func TestCopyFailureRunsCold(t *testing.T) {
 // Clean leaves a copy for SettleCopy; Reset drops every copy, ones no job
 // names too, and keeps the repo's own folder.
 func TestResetDropsCopies(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	withCopies(t, v, 1<<40, 0)
@@ -565,6 +578,7 @@ func TestResetDropsCopies(t *testing.T) {
 // is not the repo's, another copy is being taken, a job uses the repo's
 // own folder) discards it too and is not an error. No copy outlives it.
 func TestSettleCopyPromotesOrDiscards(t *testing.T) {
+	t.Parallel()
 	v := newEnv(t)
 	v.installed(t)
 	_, hold := withCopies(t, v, 1<<40, 0)

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -226,7 +227,7 @@ type fixture struct {
 	up          *fakeUpdater
 	stdout      *bytes.Buffer
 	stderr      *bytes.Buffer
-	isRoot      bool
+	isRoot      atomic.Bool
 	verified    []string // credentials VerifyToken saw
 	ghValue     string
 	remote      []mesh.InstallArgs
@@ -277,10 +278,10 @@ func newFixture(t *testing.T) *fixture {
 		up:           &fakeUpdater{},
 		stdout:       &bytes.Buffer{},
 		stderr:       &bytes.Buffer{},
-		isRoot:       true,
 		daemon:       &fakeDaemon{version: "1.0.0"},
 		userWritable: map[string]string{},
 	}
+	f.isRoot.Store(true)
 	exe := filepath.Join(root, "bin", "tentmaker")
 	f.env = &Env{
 		Stdin:      strings.NewReader(""),
@@ -291,7 +292,7 @@ func newFixture(t *testing.T) *fixture {
 		GOOS:       "linux",
 		GOARCH:     "amd64",
 		Version:    "1.0.0",
-		IsRoot:     func() bool { return f.isRoot },
+		IsRoot:     func() bool { return f.isRoot.Load() },
 		ConfigPath: paths.Config,
 		Paths:      paths,
 		Secrets:    f.store,
@@ -373,7 +374,7 @@ func newFixture(t *testing.T) *fixture {
 			return core.CheckResult{Repo: b.Repo, SHA: b.SHA, State: "success", Description: "ok"}
 		},
 		RunDaemon:   func(ctx context.Context, o daemon.Options) error { return nil },
-		ServiceWait: 2 * time.Second,
+		ServiceWait: 25 * time.Millisecond,
 		Sleep:       func(time.Duration) { time.Sleep(time.Millisecond) },
 	}
 	return f
@@ -393,7 +394,7 @@ func (f *fixture) serveControl() {
 	// Callers are named as the real server names them: an admin when the
 	// fixture runs as root, an ordinary user otherwise.
 	ctl := control.NewServer(f.daemon, tok, func(net.Conn) (control.Caller, error) {
-		return control.Caller{Admin: f.isRoot, Who: "test user"}, nil
+		return control.Caller{Admin: f.isRoot.Load(), Who: "test user"}, nil
 	}, nil)
 	srv := httptest.NewUnstartedServer(ctl)
 	srv.Config.ConnContext = ctl.ConnContext

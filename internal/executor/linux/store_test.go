@@ -109,6 +109,7 @@ func storePath(t *testing.T, v *env, repo string) string {
 // the service and the job's own CLI at it; the store sits under root-owned
 // folders, never in the job-writable repo folder.
 func TestContainerStoreBindsOnIdleDevice(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -171,6 +172,7 @@ func TestContainerStoreBindsOnIdleDevice(t *testing.T) {
 // a cold job neither restart podman nor see the store; another job of app
 // shares it without a restart.
 func TestContainerStoreStaysWithItsRepo(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -209,6 +211,7 @@ func TestContainerStoreStaysWithItsRepo(t *testing.T) {
 // A cached job that finds the device busy (a job running, or another
 // Start in flight) doesn't restart podman under it.
 func TestContainerStoreNotBoundWhenBusy(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, spec("chk-cold", core.KindCheck)))
@@ -232,6 +235,7 @@ func TestContainerStoreNotBoundWhenBusy(t *testing.T) {
 // Reset starts podman with no store, drops the record and storage.conf,
 // and wipes only the unbound store: the repo's images stay on disk.
 func TestResetUnbindsContainerStore(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -278,6 +282,7 @@ func TestResetUnbindsContainerStore(t *testing.T) {
 // the store and podman unbound; when podman can't come back unbound
 // either, the job doesn't run.
 func TestContainerStoreBindFailsClosed(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	sh.graphroot = "/var/lib/tentmaker/linux/.local/share/containers/storage"
 	ctx := context.Background()
@@ -349,6 +354,7 @@ func TestContainerStoreBindFailsClosed(t *testing.T) {
 // reboot podman's namespaces are new, so the next job restarts podman
 // before it uses the store again.
 func TestContainerStoreRecheckedAfterReboot(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -375,6 +381,7 @@ func TestContainerStoreRecheckedAfterReboot(t *testing.T) {
 // A cleanup that fails (a volume prune) fails the bind even when no
 // container is left: the job runs without the store and podman unbound.
 func TestContainerStoreCleanupFailureFailsBind(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	sh.pruneFail = true
 	ctx := context.Background()
@@ -401,6 +408,7 @@ func TestContainerStoreCleanupFailureFailsBind(t *testing.T) {
 // without the stale check, and fails with "cannot re-exec process to join
 // the existing user namespace". So both files go before podman starts.
 func TestStoreSwitchDropsStalePauseState(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	ctx := context.Background()
 	tmp := filepath.Join(v.e.runtimeDir(testUID), "libpod", "tmp")
@@ -430,6 +438,7 @@ func TestStoreSwitchDropsStalePauseState(t *testing.T) {
 // A debug command in a kept job sees the job's container store where the
 // job did, so its own podman finds what CONTAINERS_STORAGE_CONF names.
 func TestDebugUnitSeesTheBoundStore(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -458,6 +467,7 @@ func TestDebugUnitSeesTheBoundStore(t *testing.T) {
 // serve is not bound: podman starts unbound again and the job runs
 // without it, and the log says why.
 func TestContainerStoreChecksTheService(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	sh.remoteFail = true
 	ctx := context.Background()
@@ -488,6 +498,7 @@ func TestContainerStoreChecksTheService(t *testing.T) {
 // only after it is the failure a core.CacheFreedError, which lets the
 // worker end its cache hold.
 func TestResetErrorSaysWhetherTheStoreIsFree(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -545,6 +556,7 @@ func usageOf(t *testing.T, v *env, name string) core.Usage {
 // held images is a miss; one that ran without it while it was empty stays
 // no outcome when images come later; a cold job has neither.
 func TestCacheOutcomes(t *testing.T) {
+	t.Parallel()
 	v, sh := storeTestEnv(t)
 	ctx := context.Background()
 	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
@@ -586,6 +598,7 @@ func TestCacheOutcomes(t *testing.T) {
 // The store is the job user's, so a link in it can't make the daemon read
 // a file outside it: the image list is read through an os.Root.
 func TestContainersWarmIgnoresLinksOut(t *testing.T) {
+	t.Parallel()
 	v, _ := storeTestEnv(t)
 	c := core.CacheRepo{Forge: "github", Repo: "acme/app"}
 	store, err := v.e.cache.PrepareContainers(c, os.Getuid(), os.Getgid())

@@ -71,7 +71,7 @@ func mcpSession(t *testing.T, f *fixture, flags ...string) func(name string, arg
 func TestMCPAddRepoForgejoDefaultsToChecks(t *testing.T) {
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = true
+	f.isRoot.Store(true)
 	call := mcpSession(t, f)
 	res, ok := call("add_repo", map[string]any{"repo": "o/n", "forge": "forgejo"})
 	if !ok {
@@ -87,7 +87,7 @@ func TestMCPAddRepoForgejoDefaultsToChecks(t *testing.T) {
 func TestMCPAddRepoAllowPublicSetsForkApproval(t *testing.T) {
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = true
+	f.isRoot.Store(true)
 	f.store.Set("github-token", []byte(canary))
 	f.forge.SetRepo(core.RepoInfo{Repo: "o/pub", Public: true, DefaultBranch: "main", ForkPolicy: "approve_first_time"})
 	ff := &forkForge{Forge: f.forge}
@@ -112,7 +112,7 @@ func TestMCPAddRepoAllowPublicSetsForkApproval(t *testing.T) {
 func TestMCPUpdateSwitchesChannelWhenCurrent(t *testing.T) {
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = true
+	f.isRoot.Store(true)
 	cfg := f.config()
 	cfg.Update.Channel = "dev"
 	a := &app{env: f.env, ctx: context.Background(), json: true}

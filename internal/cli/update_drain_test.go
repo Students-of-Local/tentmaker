@@ -14,7 +14,7 @@ func updateFixture(t *testing.T, running int) *fixture {
 	t.Helper()
 	f := newFixture(t)
 	f.setUp()
-	f.isRoot = true
+	f.isRoot.Store(true)
 	f.up.newer = true
 	f.svc.installed, f.svc.running = true, true
 	f.serveControl()
@@ -64,6 +64,7 @@ func TestUpdateWaitsForRunningJobs(t *testing.T) {
 
 // Jobs that don't finish in time leave everything as it was.
 func TestUpdateRefusesWhileJobsRun(t *testing.T) {
+	t.Parallel()
 	defer func(d time.Duration) { UpdateDrainWait = d }(UpdateDrainWait)
 	UpdateDrainWait = 200 * time.Millisecond
 	f := updateFixture(t, 2)

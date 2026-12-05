@@ -34,6 +34,7 @@ func noRoom(t *testing.T, err error, want string) {
 }
 
 func TestSandboxCountsAgainstTheBudget(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	wr := r.addWorker("w1", 3)
 	r.tick()
@@ -100,6 +101,7 @@ func TestSandboxCountsAgainstTheBudget(t *testing.T) {
 // A sandbox removed since the last tick frees its slot for the next one at
 // once: the tick's "every slot in use" is stale, and admission counts live.
 func TestSandboxSlotFreesBeforeTheNextTick(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	wr := r.addWorker("w1", 1)
 	r.tick()
@@ -118,6 +120,7 @@ func TestSandboxSlotFreesBeforeTheNextTick(t *testing.T) {
 }
 
 func TestSandboxRefusalsFailClosed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	_, err := wr.w.StartSandbox(bg, sbxSpec("sbx-000000000001"))
@@ -158,6 +161,7 @@ func TestSandboxRefusalsFailClosed(t *testing.T) {
 type plainExecutor struct{ core.Executor }
 
 func TestSandboxNeedsASandboxer(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	wr.w = NewWorker(WorkerOptions{Config: r.cfg, Device: "w1", Executors: []core.Executor{plainExecutor{wr.ex}},
@@ -168,6 +172,7 @@ func TestSandboxNeedsASandboxer(t *testing.T) {
 }
 
 func TestSandboxExpires(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -191,6 +196,7 @@ func TestSandboxExpires(t *testing.T) {
 }
 
 func TestSandboxExec(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -224,6 +230,7 @@ func TestSandboxExec(t *testing.T) {
 
 // A sandbox is no CI job: run history never lists it, running or ended.
 func TestSandboxesStayOutOfRunHistory(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	rec := &recorder{}
 	wr := &wrig{name: "w1", budget: &budget{d: admit(2)}, dir: t.TempDir(), runs: rec}
@@ -246,6 +253,7 @@ func TestSandboxesStayOutOfRunHistory(t *testing.T) {
 }
 
 func TestSandboxesEndWithTheDaemon(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -259,6 +267,7 @@ func TestSandboxesEndWithTheDaemon(t *testing.T) {
 }
 
 func TestSandboxesEndAfterACrash(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -282,6 +291,7 @@ func TestSandboxesEndAfterACrash(t *testing.T) {
 // that holds it now or one that held it since the last reset, no sandbox
 // starts.
 func TestSandboxRefusedWhileACacheIsHeld(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		hold func(w *Worker)
@@ -316,6 +326,7 @@ func TestSandboxRefusedWhileACacheIsHeld(t *testing.T) {
 // so after a sandbox no repo gets one until the node is reset, even the
 // repo whose trusted jobs alone ran before it.
 func TestNoCacheAfterASandboxUntilAReset(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 4)
 	wr.ex.SetCachesRepos(true)
@@ -355,6 +366,7 @@ func TestNoCacheAfterASandboxUntilAReset(t *testing.T) {
 // A reset stops every job namespace and removes every job folder it finds,
 // so no sandbox is admitted while one runs: it would lose its own.
 func TestNoSandboxStartsDuringAReset(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 4)
 	r.tick()
@@ -391,6 +403,7 @@ func TestNoSandboxStartsDuringAReset(t *testing.T) {
 // cleaned. It keeps its slots, fails closed, and is stopped and cleaned
 // again each tick until Clean confirms nothing is left.
 func TestSandboxKeepsItsSlotsUntilCleaned(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -429,6 +442,7 @@ func TestSandboxKeepsItsSlotsUntilCleaned(t *testing.T) {
 // is published until its state is settled, so it never returns while a
 // start can still make a sandbox that outlives the daemon.
 func TestShutdownWaitsForASandboxStart(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -481,6 +495,7 @@ func TestShutdownWaitsForASandboxStart(t *testing.T) {
 }
 
 func TestSandboxExecRefusesADirOutsideTheWorkFolder(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	r.tick()
@@ -514,6 +529,7 @@ func (s *namedSource) Work(ctx context.Context, req core.WorkRequest) (core.Work
 // A sandbox is no broker's job even when a mesh source happens to be
 // named "sandbox": it is never reported to one, and no broker stops it.
 func TestNoBrokerSeesOrStopsASandbox(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	wr := r.addWorker("w1", 2)
 	src := &namedSource{name: SandboxSource, stop: []string{"sbx-000000000001"}}
@@ -534,6 +550,7 @@ func TestNoBrokerSeesOrStopsASandbox(t *testing.T) {
 // Only a sandbox expires. A CI job's status and state record carry no
 // expires at all, not a zero time a reader would take as long past.
 func TestOnlySandboxesHaveAnExpiry(t *testing.T) {
+	t.Parallel()
 	for _, v := range []any{RunningJob{Name: "tm-1"}, jobRec{Name: "tm-1"}} {
 		b, err := json.Marshal(v)
 		if err != nil {

@@ -57,6 +57,7 @@ func (r *rig) pollGaps(repo string, d time.Duration) []time.Duration {
 // A forge whose unchanged polls are free is polled every 2 s, idle or not;
 // once it says its limit runs low, or a poll fails, the usual backoff is back.
 func TestCheapForgePollsEveryTwoSeconds(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, runnerRepo(repoApp))
 	cheap := r.cheapBroker()
 	r.tick()
@@ -85,6 +86,7 @@ func TestCheapForgePollsEveryTwoSeconds(t *testing.T) {
 // Many repos stretch the fast interval to stay under the forge's
 // secondary rate limit.
 func TestCheapPollIntervalGrowsWithRepos(t *testing.T) {
+	t.Parallel()
 	var repos []config.Repo
 	for _, n := range []string{"baney75/a", "baney75/b", "baney75/c", "baney75/d", "baney75/e", "baney75/f"} {
 		repos = append(repos, runnerRepo(n))
@@ -102,6 +104,7 @@ func TestCheapPollIntervalGrowsWithRepos(t *testing.T) {
 // Denied or refused repos (for example a deleted 404 repo) do not inflate
 // the poll interval of healthy repos.
 func TestCheapPollIntervalIgnoresDeniedAndRefusedRepos(t *testing.T) {
+	t.Parallel()
 	repos := []config.Repo{
 		runnerRepo("baney75/a"),
 		runnerRepo("baney75/b"),
@@ -130,6 +133,7 @@ func TestCheapPollIntervalIgnoresDeniedAndRefusedRepos(t *testing.T) {
 // Check jobs carry the repo cache; runner jobs only from a private repo
 // with fork PR workflows off, and never a fork's job.
 func TestOffersMarkCacheSafeJobsOnly(t *testing.T) {
+	t.Parallel()
 	t.Run("checks", func(t *testing.T) {
 		r := newRig(t, checksRepo(repoSite))
 		w := r.addWorker("alpha", 8)
@@ -182,6 +186,7 @@ func TestOffersMarkCacheSafeJobsOnly(t *testing.T) {
 // The worker never trusts an offer for a fork's job, and an older broker
 // that sends no Cache flag gets no cache.
 func TestWorkerCacheNeedsTheBrokersWord(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		off  core.WorkOffer
@@ -203,6 +208,7 @@ func TestWorkerCacheNeedsTheBrokersWord(t *testing.T) {
 // Kick gets a worker to tick at once instead of at the next second, and
 // kicks during a tick fold into one.
 func TestKickTicksTheWorkerNow(t *testing.T) {
+	t.Parallel()
 	if workerTick != time.Second {
 		t.Fatalf("worker tick %v, want 1s", workerTick)
 	}

@@ -80,6 +80,7 @@ func busyRepo(h *harness) {
 // read the repo object, whose ETag changes on any push, so a busy repo
 // billed a request a poll per device (3600 an hour; issue #23).
 func TestPendingCommitsIdleBillsAlmostNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	busyRepo(h)
 	ctx := context.Background()
@@ -106,6 +107,7 @@ func TestPendingCommitsIdleBillsAlmostNothing(t *testing.T) {
 // The PR list and the branch heads are read at once, so a poll takes about
 // one round trip, not one per branch.
 func TestPendingCommitsReadsConcurrently(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.f.json("GET", "/repos/acme/app", 200, map[string]any{"default_branch": "main"})
 	var mu sync.Mutex

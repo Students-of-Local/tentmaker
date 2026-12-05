@@ -34,6 +34,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      - name: go env paths
+        id: go-env
+        shell: bash
+        run: |
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.gocache }}
+            ${{ steps.go-env.outputs.gomodcache }}
+          key: ci-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            ci-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: gofmt
         shell: bash
         run: |
@@ -64,16 +79,37 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      - name: go env paths
+        id: go-env
+        run: |
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-env.outputs.gocache }}
+            ${{ steps.go-env.outputs.gomodcache }}
+          key: ci-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            ci-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: build every target
         env:
           CGO_ENABLED: "0"
         run: |
+          pids=""
           for os in linux darwin windows; do
             for arch in amd64 arm64; do
               echo "== $os/$arch"
-              GOOS=$os GOARCH=$arch go build ./... || exit 1
+              GOOS=$os GOARCH=$arch go build -trimpath ./... &
+              pids="$pids $!"
             done
           done
+          rc=0
+          for pid in $pids; do
+            wait "$pid" || rc=1
+          done
+          exit "$rc"
       - name: release archives
         run: |
           scripts/build.sh 0.0.0-ci
