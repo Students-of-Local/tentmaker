@@ -772,8 +772,8 @@ Broker: polls queued jobs per repo, keeps a cache. A forge that implements `core
 says `CheapPolls()` (GitHub: every poll is an ETag GET whose 304 costs no primary rate limit, and
 a quarter of the limit, at least 400 requests, is left) is polled every second while the repo is
 active (`pollHot`: a new or changed head or queued job, work waiting, or a grant of the repo not
-ended, in the last 5 minutes) and every 2 s when it is idle, or 250 ms and 500 ms per configured
-repo when that is more, to stay under GitHub's secondary limit of 900 requests a minute. A
+ended, in the last 5 minutes) and every 2 s when it is idle, or 250 ms and 500 ms per active
+(non-denied, non-refused) repo when that is more, to stay under GitHub's secondary limit of 900 requests a minute. A
 `core.PollPacer` forge's `PollDelay` is the least gap in every case; when the forge says its polls
 aren't cheap, the gap is `PollDelay`, at least 2 s, so a low limit slows pickups to at most a
 minute and lasts until the reset instead of running out. Any other forge, a failed poll and a
@@ -785,7 +785,8 @@ The broker ticks every second and a repo is due 100 ms early, so a 1 s poll does
 on `Work`, matches queued jobs (oldest first) to the request: a job matches when it asks for
 `tentmaker` and every label it asks for is in the worker's labels for one of its platforms;
 refuses forks, denied repos (`deny_repo_patterns`), public repos without `allow_public`, and runs
-whose head repo differs; claims through `Claimer`; grants a runner; records (runner, device, job,
+whose head repo differs; claims through `Claimer` (held by the granting broker, not the worker, so
+a worker asking every broker in the pool gets one runner per job); grants a runner; records (runner, device, job,
 time) in its state. It monitors every granted runner: busy on an unidentifiable job for 30 s,
 idle past `idle_ttl`, or busy on a fork job means `Stop` to that worker on its next request (and
 `CancelRun` for a fork), plus `DeleteRunner`. A worker silent for 2 minutes gets its runners

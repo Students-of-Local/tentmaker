@@ -99,6 +99,34 @@ func TestCheapPollIntervalGrowsWithRepos(t *testing.T) {
 	}
 }
 
+// Denied or refused repos (for example a deleted 404 repo) do not inflate
+// the poll interval of healthy repos.
+func TestCheapPollIntervalIgnoresDeniedAndRefusedRepos(t *testing.T) {
+	repos := []config.Repo{
+		runnerRepo("baney75/a"),
+		runnerRepo("baney75/b"),
+		runnerRepo("baney75/denied-1"),
+		runnerRepo("baney75/denied-2"),
+		runnerRepo("baney75/dead-1"),
+		runnerRepo("baney75/dead-2"),
+		runnerRepo("baney75/dead-3"),
+		runnerRepo("baney75/dead-4"),
+	}
+	r := newRig(t, repos...)
+	r.cfg.DenyRepos = []string{"baney75/denied-*"}
+	for _, dead := range []string{"baney75/dead-1", "baney75/dead-2", "baney75/dead-3", "baney75/dead-4"} {
+		r.forge.SetErr(fakeforge.MCheckRepo, dead, core.ErrNotFound)
+	}
+	r.cheapBroker()
+	r.tick()
+	// Only 2 active repos -> 2s floor (not 8*500ms = 4s).
+	for i, g := range r.pollGaps("baney75/a", 20*time.Second) {
+		if g != 2*time.Second {
+			t.Fatalf("gap %d = %v, want 2s for 2 active repos (6 denied/refused)", i, g)
+		}
+	}
+}
+
 // Check jobs carry the repo cache; runner jobs only from a private repo
 // with fork PR workflows off, and never a fork's job.
 func TestOffersMarkCacheSafeJobsOnly(t *testing.T) {

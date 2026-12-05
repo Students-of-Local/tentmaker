@@ -760,9 +760,13 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 			return core.WorkOffer{}, false
 		}
 	}
+	// Another broker with this repo sees the same queued job. The claim is
+	// held by this broker rather than the worker, so when one worker polls
+	// every broker in the pool only one broker grants a runner for the job
+	// (matching realizeCheck).
 	if b.o.Claimer != nil {
 		cctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-		ok := b.o.Claimer.Claim(cctx, rec.Job, req.Device, b.claimTTL())
+		ok := b.o.Claimer.Claim(cctx, rec.Job, b.name, b.claimTTL())
 		cancel()
 		if !ok {
 			b.log.Debug("job claimed elsewhere; skipped", "repo", rec.Repo, "job_id", rec.Job.ID, "device", req.Device)
@@ -1090,7 +1094,7 @@ func (b *Broker) release(rec *grantRec) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), forgeTimeout)
 	defer cancel()
-	b.o.Claimer.Release(ctx, rec.Job, rec.Device)
+	b.o.Claimer.Release(ctx, rec.Job, b.name)
 }
 
 // ---------------------------------------------------------------- refusals
@@ -1230,7 +1234,7 @@ func (b *Broker) polledLocked(r *repoState, now time.Time, busy, changed bool) {
 		b.backoffLocked(r, now, busy)
 		return
 	}
-	n := time.Duration(len(b.repos))
+	n := time.Duration(b.activeReposLocked(now))
 	d := max(n*pollFastPerRepo, pollFast)
 	if now.Sub(r.active) < hotWindow {
 		d = max(n*pollHotPerRepo, pollHot)
@@ -1241,6 +1245,23 @@ func (b *Broker) polledLocked(r *repoState, now time.Time, busy, changed bool) {
 	r.lastPoll = now
 	r.interval = d
 	r.next = now.Add(d)
+}
+
+// activeReposLocked counts repos that are actively polled (neither denied
+// nor currently refused), so dead or denied entries do not stretch healthy
+// repos' poll intervals. Always at least 1.
+func (b *Broker) activeReposLocked(now time.Time) int {
+	n := 0
+	for _, r := range b.repos {
+		if r.denied {
+			continue
+		}
+		if r.mode == "runner" && b.repoRefusalLocked(r, now) != "" {
+			continue
+		}
+		n++
+	}
+	return max(1, n)
 }
 
 // repoRunningLocked reports whether a grant of repo r has not ended.

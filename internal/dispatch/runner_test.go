@@ -159,6 +159,81 @@ func TestTwoBrokersRaceWithClaimer(t *testing.T) {
 	}
 }
 
+// One worker asks every broker in the pool for work. When two brokers serve
+// the same repo, the granting broker must hold the claim (not the worker's
+// device name); otherwise the second broker sees the same holder, wins a
+// lease renewal, and grants a duplicate zombie JIT runner to the same worker.
+func TestOneWorkerTwoBrokersGrantsOnce(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp))
+	c := &claimer{}
+	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
+	bb := r.newBroker(testConfig("beta", runnerRepo(repoApp)), t.TempDir(), c)
+	r.broker = ba
+	w := r.addWorker("abbey1", 3)
+	w.sources = []core.WorkSource{ba, bb}
+	r.addJob(repoApp)
+	for i := 0; i < 3; i++ {
+		for _, b := range []*Broker{ba, bb} {
+			if err := b.Tick(bg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.w.Tick(bg); err != nil {
+			t.Fatal(err)
+		}
+		w.w.starts.Wait()
+		r.clk.Add(2 * time.Second)
+	}
+	if grants := len(r.forge.Grants()); grants != 1 {
+		t.Fatalf("one worker polling two brokers granted %d runners for 1 job, want 1 (denied=%d)", grants, c.denied)
+	}
+	if starts := len(started(w.ex)); starts != 1 {
+		t.Fatalf("worker started %d runners for 1 job, want 1", starts)
+	}
+	if c.denied == 0 {
+		t.Fatalf("second broker claim was never denied (claims=%d)", c.claims)
+	}
+}
+
+// When the granting broker's forge Grant fails, it releases its broker-held
+// claim so another broker can serve the job instead of stalling until TTL.
+func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp))
+	c := &claimer{}
+	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
+	bb := r.newBroker(testConfig("beta", runnerRepo(repoApp)), t.TempDir(), c)
+	r.broker = ba
+	w := r.addWorker("abbey1", 2)
+	w.sources = []core.WorkSource{ba, bb}
+	r.addJob(repoApp)
+	if err := ba.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := bb.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	// Make the first broker's Grant fail once; its broker-held claim must be
+	// released so the second broker can claim and grant the job immediately.
+	r.forge.SetErr(fakeforge.MGrant, repoApp, errBoom)
+	if _, err := ba.Work(bg, core.WorkRequest{Device: "abbey1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	heldAfterFail := len(c.owner)
+	c.mu.Unlock()
+	if heldAfterFail != 0 {
+		t.Fatalf("claim remained held after failed Grant: %d entries", heldAfterFail)
+	}
+	r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
+	resp, err := bb.Work(bg, core.WorkRequest{Device: "abbey1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Offers) != 1 {
+		t.Fatalf("second broker offers after first broker failed Grant = %d, want 1", len(resp.Offers))
+	}
+}
+
 // A JIT runner is not bound to its job: GitHub can hand it a fork's job.
 func TestForkJobStolenByOurRunner(t *testing.T) {
 	r := newRig(t, runnerRepo(repoApp))
