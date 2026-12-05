@@ -1119,18 +1119,11 @@ func (e *Executor) Reset(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reset: %v", err)
 	}
-	wipe := [][]string{
-		{"podman", "pod", "rm", "-af"},
-		{"podman", "rm", "-af"},
-		{"podman", "volume", "prune", "-f"},
-		{"podman", "network", "prune", "-f"},
-	}
+	wipeScript := "podman pod rm -af; podman rm -af; podman volume prune -f; podman network prune -f"
 	if !e.o.KeepImages {
-		wipe = append(wipe, []string{"podman", "rmi", "-af"})
+		wipeScript += "; podman rmi -af"
 	}
-	for _, args := range wipe {
-		e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, args...)) // checked below
-	}
+	e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, "sh", "-c", wipeScript)) // checked below
 	var problems []string
 	if p := e.podnsProblem(ctx, uid); p != "" {
 		problems = append(problems, p)

@@ -213,7 +213,9 @@ func (e *Executor) startPodns(ctx context.Context, uid, gid int, netns, store st
 		return fmt.Errorf("read this host's user namespace: %v", err)
 	}
 	pidFile := e.pausePIDFile(uid)
-	for i := 0; i < 300; i++ {
+	const maxWait = 30 * time.Second
+	var waited, step time.Duration
+	for {
 		if b, err := os.ReadFile(pidFile); err == nil {
 			if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 0 {
 				ns, err := os.Readlink(filepath.Join(e.p.Proc, strconv.Itoa(pid), "ns", "user"))
@@ -225,7 +227,12 @@ func (e *Executor) startPodns(ctx context.Context, uid, gid int, netns, store st
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		e.o.Sleep(100 * time.Millisecond)
+		if waited >= maxWait {
+			break
+		}
+		step = pollStep(step)
+		e.o.Sleep(step)
+		waited += step
 	}
 	return fmt.Errorf("%s made no podman pause process in 30s%s", PodnsUnit, e.unitLog(ctx, PodnsUnit))
 }
