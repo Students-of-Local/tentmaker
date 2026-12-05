@@ -82,14 +82,14 @@ build_target() {
 		files="$files README.md"
 	fi
 	# Files sit at the archive's top level, owned by root. Write each archive
-	# inside its own staging dir first so parallel zip processes on Windows
-	# never collide on Info-ZIP temporary files in $out.
+	# by relative filename inside its own staging dir so parallel zip processes
+	# never collide in $out and MSYS2 zip on Windows never sees a Git Bash /tmp path.
 	# shellcheck disable=SC2086 # $files is a fixed list of plain names
 	if [ "$os" = windows ]; then
-		(cd "$dir" && zip -q -X "$dir/$name.zip" $files)
+		(cd "$dir" && zip -q -X "$name.zip" $files)
 		mv "$dir/$name.zip" "$out/$name.zip"
 	else
-		(cd "$dir" && tar_create "$dir/$name.tar.gz" $files)
+		(cd "$dir" && tar_create "$name.tar.gz" $files)
 		mv "$dir/$name.tar.gz" "$out/$name.tar.gz"
 	fi
 }
