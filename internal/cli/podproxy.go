@@ -36,6 +36,13 @@ func (a *app) cmdPodnetProxy(args []string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
+const maxProxyConns = 256
+
+// halfCloseGrace bounds how long the reverse copy waits after one side of a
+// proxied TCP connection closes, preventing stalled half-closed clients from
+// pinning sockets and goroutines across long-lived proxy sessions.
+var halfCloseGrace = 5 * time.Second
+
 func runTCPProxy(ctx context.Context, listenAddr, targetAddr string) error {
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -47,6 +54,7 @@ func runTCPProxy(ctx context.Context, listenAddr, targetAddr string) error {
 		_ = ln.Close()
 	}()
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	sem := make(chan struct{}, maxProxyConns)
 	var wg sync.WaitGroup
 	for {
 		src, err := ln.Accept()
@@ -57,9 +65,16 @@ func runTCPProxy(ctx context.Context, listenAddr, targetAddr string) error {
 			}
 			return err
 		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			_ = src.Close()
+			continue
+		}
 		wg.Add(1)
 		go func(c net.Conn) {
 			defer wg.Done()
+			defer func() { <-sem }()
 			defer c.Close()
 			dst, err := dialer.DialContext(ctx, "tcp", targetAddr)
 			if err != nil {
@@ -89,6 +104,8 @@ func pipeConns(ctx context.Context, a, b net.Conn) {
 		if tc, ok := dst.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
+		// Bound how long the peer can hold the reverse half open.
+		_ = dst.SetReadDeadline(time.Now().Add(halfCloseGrace))
 	}
 	go cp(b, a)
 	go cp(a, b)

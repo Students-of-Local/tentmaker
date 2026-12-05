@@ -51,7 +51,7 @@ sleep 15
 # and the unit holding podman's pause process run as the runner from setup
 # on, so they are not left over from a job. They are told apart by their
 # unit's cgroup, never by name: a job's leak can run `sleep infinity` too.
-DEVICE_UNITS="tentmaker-podnet.service tentmaker-podnet-uplink.service tentmaker-podns.service"
+DEVICE_UNITS="tentmaker-podnet.service tentmaker-podnet-uplink.service tentmaker-podns.service tentmaker-podcache.service"
 # device_unit PID: the per-device unit PID runs in, or nothing.
 device_unit() {
 	local cg u

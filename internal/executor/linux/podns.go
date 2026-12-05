@@ -134,8 +134,12 @@ func (e *Executor) stopPodnet(ctx context.Context) {
 }
 
 // podcacheArgs builds the systemd-run argv for PodcacheUnit inside podnet.
+// It uses the same jobMounts fence as jobs and PodnsUnit so a CI job sharing
+// the runner UID cannot traverse /proc/<pid>/root to reach Tailscale, the
+// runner's systemd user bus, or other users' home directories.
 func (e *Executor) podcacheArgs(uid, gid int, netns string) []string {
-	props := []string{"NetworkNamespacePath=" + netns}
+	props := []string{"NetworkNamespacePath=" + netns, "PrivateTmp=yes"}
+	props = append(props, e.jobMounts(uid, e.root)...)
 	return helperArgs(PodcacheUnit, "exec", uid, gid, props,
 		e.guestBinary(), "podnet-proxy",
 		"--listen", ":"+strconv.Itoa(PodcachePort),
@@ -160,12 +164,21 @@ func (e *Executor) startPodcache(ctx context.Context, uid, gid int, netns string
 		e.log.Warn("container cache bridge did not start; container jobs will use GitHub's cache", "error", err)
 		return false
 	}
+	pid, err := e.mainPID(ctx, PodcacheUnit)
+	if err != nil || pid <= 0 {
+		e.log.Warn("container cache bridge exited after start; container jobs will use GitHub's cache", "error", err)
+		e.stopUnits(context.WithoutCancel(ctx), PodcacheUnit)
+		return false
+	}
 	return true
 }
 
 // ensurePodcache verifies PodcacheUnit is running (or starts it inside the
-// existing podnet namespace without restarting podman).
+// existing podnet namespace without restarting podman). Serialized under podMu
+// so concurrent job starts cannot race stopping and restarting the unit.
 func (e *Executor) ensurePodcache(ctx context.Context, uid, gid int) bool {
+	e.podMu.Lock()
+	defer e.podMu.Unlock()
 	if pid, err := e.mainPID(ctx, PodcacheUnit); err == nil && pid > 0 {
 		return true
 	}

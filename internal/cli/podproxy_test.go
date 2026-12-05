@@ -81,3 +81,74 @@ func TestPodnetProxyRefusesNonLoopbackTarget(t *testing.T) {
 		t.Fatalf("non-loopback target exited %d, want ExitUsage (%d): %s %s", code, ExitUsage, f.stdout, f.stderr)
 	}
 }
+
+// When the backend closes its side of a connection and the client stalls
+// without sending FIN, pipeConns still terminates within halfCloseGrace while
+// ctx is still live, instead of leaking sockets and goroutines.
+func TestPodnetProxyReapsHalfClosedPeer(t *testing.T) {
+	old := halfCloseGrace
+	halfCloseGrace = 80 * time.Millisecond
+	t.Cleanup(func() { halfCloseGrace = old })
+
+	lnA, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lnA.Close()
+	lnB, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lnB.Close()
+
+	// Client connects to proxy (lnA) and intentionally keeps its write half open.
+	clientDone := make(chan net.Conn, 1)
+	go func() {
+		c, err := net.Dial("tcp", lnA.Addr().String())
+		if err == nil {
+			clientDone <- c
+		}
+	}()
+	proxyA, err := lnA.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyA.Close()
+	clientConn := <-clientDone
+	defer clientConn.Close()
+
+	// Backend accepts from proxy (lnB), writes a response, and closes immediately.
+	go func() {
+		c, err := lnB.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = io.WriteString(c, "ok")
+		_ = c.Close()
+	}()
+	proxyB, err := net.Dial("tcp", lnB.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyB.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		pipeConns(ctx, proxyA, proxyB)
+		close(done)
+	}()
+
+	got, err := io.ReadAll(clientConn)
+	if err != nil || string(got) != "ok" {
+		t.Fatalf("client read %q (%v), want ok", got, err)
+	}
+	// ctx is NOT cancelled: pipeConns must exit on its own via halfCloseGrace.
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("pipeConns hung on a stalled half-closed client while ctx was still active")
+	}
+}
