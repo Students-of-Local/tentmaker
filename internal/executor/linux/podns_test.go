@@ -228,3 +228,44 @@ func TestPreflightReportsPodmanInHostNetns(t *testing.T) {
 		}
 	}
 }
+
+// PodcacheUnit runs as the runner UID, so it must carry the same jobMounts
+// fence as CI jobs and PodnsUnit (blocking /proc/<pid>/root escape to
+// Tailscale, the runner's user bus, and other users' home directories).
+func TestPodcacheUnitAppliesJobMounts(t *testing.T) {
+	v := newEnv(t)
+	args := strings.Join(v.e.podcacheArgs(testUID, testGID, "/proc/4545/ns/net"), "\n")
+	rt := v.e.runtimeDir(testUID)
+	for _, want := range []string{
+		"NetworkNamespacePath=/proc/4545/ns/net",
+		"PrivateTmp=yes",
+		"TemporaryFileSystem=/run/systemd:mode=0755",
+		"InaccessiblePaths=-" + filepath.Join(rt, "bus"),
+		"InaccessiblePaths=-" + filepath.Join(rt, "systemd"),
+		"InaccessiblePaths=-/run/tailscale",
+		"InaccessiblePaths=-/root",
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("podcacheArgs lacks %q:\n%s", want, args)
+		}
+	}
+}
+
+// ensurePodcache returns false when PodcacheUnit dies immediately after
+// systemd-run (MainPID=0), and returns true once it stays up.
+func TestEnsurePodcacheChecksLiveness(t *testing.T) {
+	v := newEnv(t)
+	v.installed(t)
+	must(t, os.MkdirAll(filepath.Dir(v.e.guestBinary()), 0o755))
+	must(t, os.WriteFile(v.e.guestBinary(), []byte("bin"), 0o755))
+
+	v.f.podcacheDead = true
+	if v.e.ensurePodcache(context.Background(), testUID, testGID) {
+		t.Fatal("ensurePodcache returned true when PodcacheUnit had MainPID=0")
+	}
+
+	v.f.podcacheDead = false
+	if !v.e.ensurePodcache(context.Background(), testUID, testGID) {
+		t.Fatal("ensurePodcache returned false when PodcacheUnit came up")
+	}
+}

@@ -51,6 +51,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,6 +61,17 @@ import (
 	"github.com/baney75/tentmaker/internal/core"
 	"github.com/baney75/tentmaker/internal/repocache"
 )
+
+// PodnetHost is the container-to-host alias Podman puts in /etc/hosts.
+// Connections carrying this Host header are accepted only from podman's
+// own network uplink (PodnetJob).
+const PodnetHost = "host.containers.internal"
+
+// PodnetJob is the sentinel job name ProcPeers.JobOf returns for a
+// connection coming from podman's shared network uplink rather than a
+// per-job uplink. '@' is not in core.NamePattern, so it never collides
+// with a real runner name.
+const PodnetJob = "@podnet"
 
 // DefaultUpstream is where every /twirp/ call that isn't the cache service
 // goes (the artifact service and anything newer).
@@ -175,15 +187,17 @@ type Service struct {
 	proxy *httputil.ReverseProxy
 	addr  atomic.Value // string
 
-	mu       sync.Mutex
-	byJob    map[string]*grant
-	byCap    map[string]*grant
-	uploads  map[string]*upload // upload id -> upload
-	reserved map[string]string  // entry identity -> upload id
-	repoMu   map[string]*sync.Mutex
-	held     map[string]bool                // jobs held to read (Hold)
-	used     map[string]map[int64]time.Time // repo key -> entry id -> restored, not yet in the index
-	reads    map[string]int                 // repo key and file -> downloads in flight
+	mu         sync.Mutex
+	byJob      map[string]*grant
+	byCap      map[string]*grant
+	podnetCap  string             // dedicated capability for PodnetJob, rotated when byJob empties
+	podnetUsed *atomic.Int64      // bytes uploaded across PodnetJob
+	uploads    map[string]*upload // upload id -> upload
+	reserved   map[string]string  // entry identity -> upload id
+	repoMu     map[string]*sync.Mutex
+	held       map[string]bool                // jobs held to read (Hold)
+	used       map[string]map[int64]time.Time // repo key -> entry id -> restored, not yet in the index
+	reads      map[string]int                 // repo key and file -> downloads in flight
 }
 
 // New returns a Service. It serves nothing until Serve.
@@ -293,6 +307,13 @@ func (s *Service) Hold(job string, held bool) { s.mu.Lock(); s.held[job] = held;
 func (s *Service) mayWrite(g *grant) (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if g.Job == PodnetJob {
+		pg := s.podnetGrantLocked()
+		if pg == nil {
+			return false, "no active job may write the cache"
+		}
+		return mayWrite(pg)
+	}
 	if s.held[g.Job] {
 		return false, "another job on this device is not a confirmed writer of this branch"
 	}
@@ -300,7 +321,8 @@ func (s *Service) mayWrite(g *grant) (bool, string) {
 }
 
 // Revoke forgets a job: its connections and URLs get 404 from now on, and
-// its unfinished uploads are deleted.
+// its unfinished uploads are deleted. When no jobs remain, the shared podnet
+// capability is rotated and any unfinished podnet uploads are discarded.
 func (s *Service) Revoke(job string) {
 	s.mu.Lock()
 	g := s.byJob[job]
@@ -311,9 +333,17 @@ func (s *Service) Revoke(job string) {
 	delete(s.byJob, job)
 	delete(s.byCap, g.capability)
 	delete(s.held, job)
+	dropPodnet := false
+	if len(s.byJob) == 0 {
+		s.podnetCap = ""
+		s.podnetUsed = nil
+		dropPodnet = true
+	} else if pg := s.podnetGrantLocked(); pg == nil || pg.Access < Write {
+		dropPodnet = true
+	}
 	var drop []*upload
 	for id, u := range s.uploads {
-		if u.job == job {
+		if u.job == job || (dropPodnet && u.job == PodnetJob) {
 			drop = append(drop, u)
 			delete(s.uploads, id)
 			if s.reserved[u.ident] == id {
@@ -391,24 +421,25 @@ func (s *Service) ConnContext(ctx context.Context, _ net.Conn) context.Context {
 	return context.WithValue(ctx, connKey{}, &connInfo{})
 }
 
-// jobOf names the job behind r's connection, and returns its grant.
-func (s *Service) jobOf(r *http.Request) *grant {
+// peerName names the job (or PodnetJob) behind r's connection, caching it
+// once per TCP connection.
+func (s *Service) peerName(r *http.Request) string {
 	ci, _ := r.Context().Value(connKey{}).(*connInfo)
 	if ci != nil {
 		ci.mu.Lock()
 		defer ci.mu.Unlock()
 		if ci.job != "" {
-			if g := s.grantOf(ci.job); g != nil {
-				return g
+			if ci.job == PodnetJob || s.grantOf(ci.job) != nil {
+				return ci.job
 			}
 		}
 	}
 	if s.o.JobOf == nil {
-		return nil
+		return ""
 	}
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return nil
+		return ""
 	}
 	la, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	var local netip.AddrPort
@@ -417,28 +448,149 @@ func (s *Service) jobOf(r *http.Request) *grant {
 	}
 	job, ok := s.o.JobOf(unmap(remote), unmap(local), s.jobs())
 	if !ok {
+		return ""
+	}
+	if job == PodnetJob || s.grantOf(job) != nil {
+		if ci != nil {
+			ci.job = job
+		}
+		return job
+	}
+	return ""
+}
+
+// podnetGrant computes the fail-closed effective grant for a container
+// connecting through podman's shared network namespace. It always carries the
+// dedicated PodnetJob identity and capability (rotated when all jobs end) so
+// adding or finishing a sibling job on the same repo/ref never invalidates
+// in-flight transfers or leaks an individual job's capability.
+func (s *Service) podnetGrant() *grant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.podnetGrantLocked()
+}
+
+func (s *Service) podnetGrantLocked() *grant {
+	if len(s.byJob) == 0 {
 		return nil
 	}
-	g := s.grantOf(job)
-	if g != nil && ci != nil {
-		ci.job = job
+	names := make([]string, 0, len(s.byJob))
+	for n := range s.byJob {
+		names = append(names, n)
 	}
-	return g
+	sort.Strings(names)
+	first := s.byJob[names[0]]
+	if first == nil || first.Access < Read || first.Store == nil {
+		return nil
+	}
+	if s.podnetCap == "" {
+		capHex, err := randomHex(32)
+		if err != nil {
+			return nil
+		}
+		s.podnetCap = capHex
+		s.podnetUsed = &atomic.Int64{}
+	}
+	if len(names) == 1 {
+		b := first.Binding
+		b.Job = PodnetJob
+		if s.held[first.Job] && b.Access == Write {
+			b.Access = Read
+		}
+		return &grant{Binding: b, capability: s.podnetCap, used: s.podnetUsed}
+	}
+	allSameWriter := first.Confirmed && first.Access == Write && first.Ref != "" && !s.held[first.Job]
+	for _, n := range names[1:] {
+		g := s.byJob[n]
+		if g == nil || g.Access < Read || g.Store == nil || g.Repo != first.Repo {
+			return nil
+		}
+		if !(g.Confirmed && g.Access == Write && g.Ref == first.Ref && !s.held[g.Job]) {
+			allSameWriter = false
+		}
+	}
+	if allSameWriter {
+		return &grant{
+			Binding: Binding{
+				Job:       PodnetJob,
+				Repo:      first.Repo,
+				Ref:       first.Ref,
+				Default:   first.Default,
+				Access:    Write,
+				Store:     first.Store,
+				Confirmed: true,
+			},
+			capability: s.podnetCap,
+			used:       s.podnetUsed,
+		}
+	}
+	return &grant{
+		Binding: Binding{
+			Job:       PodnetJob,
+			Repo:      first.Repo,
+			Default:   first.Default,
+			Access:    Read,
+			Store:     first.Store,
+			Confirmed: false,
+		},
+		capability: s.podnetCap,
+		used:       s.podnetUsed,
+	}
+}
+
+func (s *Service) podnetCapability() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.podnetCap
+}
+
+// hasCaller reports whether r's connection belongs to any registered job
+// (including PodnetJob while at least one job is registered), regardless of
+// local cache Access. Used for upstream /twirp/ artifact passthrough.
+func (s *Service) hasCaller(r *http.Request) bool {
+	name := s.peerName(r)
+	if name == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if name == PodnetJob {
+		return len(s.byJob) > 0
+	}
+	return s.byJob[name] != nil
+}
+
+// jobOf names the job behind r's connection, and returns its effective grant.
+func (s *Service) jobOf(r *http.Request) *grant {
+	name := s.peerName(r)
+	if name == "" {
+		return nil
+	}
+	if name == PodnetJob {
+		return s.podnetGrant()
+	}
+	return s.grantOf(name)
 }
 
 func unmap(ap netip.AddrPort) netip.AddrPort {
 	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
 
-// ServeHTTP routes a request. Only loopback Host names are served (no DNS
-// rebinding), and nothing is served to a connection no job owns.
+// ServeHTTP routes a request. Only loopback Host names (or PodnetHost on a
+// verified podman uplink connection) are served, stopping DNS rebinding, and
+// nothing is served to a connection no job owns.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.Trim(host, "[]")
-	if ip, err := netip.ParseAddr(host); err != nil || !ip.IsLoopback() {
+	if strings.EqualFold(host, PodnetHost) {
+		if s.peerName(r) != PodnetJob {
+			http.Error(w, "the actions cache answers "+PodnetHost+" only from podman's network", http.StatusForbidden)
+			return
+		}
+	} else if ip, err := netip.ParseAddr(host); err != nil || !ip.IsLoopback() {
 		http.Error(w, "the actions cache answers only on loopback", http.StatusForbidden)
 		return
 	}
@@ -523,9 +675,9 @@ func (s *Service) newProxy() *httputil.ReverseProxy {
 
 // passthrough forwards a /twirp/ call that isn't the cache service, with
 // its Authorization header, to the results service. Only a known job's
-// connection may use it.
+// connection may use it (including PodnetJob when a job has Access == None).
 func (s *Service) passthrough(w http.ResponseWriter, r *http.Request) {
-	if s.jobOf(r) == nil {
+	if !s.hasCaller(r) {
 		writeTwirpError(w, http.StatusNotFound, "not_found", "no Tentmaker job on this connection")
 		return
 	}
@@ -548,16 +700,17 @@ func (s *Service) build(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	st, repo, job := g.Store, g.Repo, g.Job
+	st, repo := g.Store, g.Repo
 	s.o.Build.Serve(w, r, buildcache.Caller{
 		Repo: rk,
 		Open: func(create bool) (*os.Root, error) { return st.ActionsRoot(repo, create) },
-		// The job's grant as it is now: Limit, Confirm and Revoke replace it.
-		// The store has one scope per repo, which every branch reads, so only
-		// a push to the default branch may fill it: a feature branch writing
-		// here would reach main (review first-F1).
+		// The job's effective grant as it is now: Limit, Confirm, Revoke,
+		// and podnet intersection replace it. The store has one scope per
+		// repo, which every branch reads, so only a push to the default
+		// branch may fill it: a feature branch writing here would reach
+		// main (review first-F1).
 		MayWrite: func() bool {
-			ng := s.grantOf(job)
+			ng := s.jobOf(r)
 			if ng == nil || ng.Repo != repo || ng.Ref == "" || ng.Ref != ng.Default {
 				return false
 			}

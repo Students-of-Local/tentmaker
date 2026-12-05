@@ -440,15 +440,22 @@ disk speed with no workflow change. Any step of it that fails leaves the job on 
   absent. The executor patches only a dll whose sha256 is the pinned original for the pinned
   runner and arch, checks the result against the pinned patched sha256, and keeps the copy at
   `<lib>/runner-cache/<version>-<arch>/`; the template stays as shipped. A new runner without new
-  pins, a different dll or a failed patch logs once and every job keeps GitHub's cache. The docker
-  shim gives containers the real URLs back (`-e ACTIONS_RESULTS_URL` from `ACTIONS_RESULTS_ORL`,
-  and the same for the cache), so container actions keep working.
+  pins, a different dll or a failed patch logs once and every job keeps GitHub's cache. For
+  container jobs and steps, `tentmaker-podcache.service` runs `tentmaker podnet-proxy --listen :7437
+  --target 127.0.0.1:7436` inside podman's isolated network namespace (`podnet`), and `dockerShim`
+  points `ACTIONS_RESULTS_URL`, `ACTIONS_CACHE_URL`, `TURBO_API` and `TENTMAKER_BAZEL_CACHE` at
+  `http://host.containers.internal:7437/` when `TENTMAKER_CONTAINER_CACHE_URL` is set in `.env`
+  (falling back to `ACTIONS_*_ORL` otherwise).
 - Who is calling: no secret goes in `.env`. The service names the job behind each connection: it
   finds the client socket's inode in `/proc/net/tcp` (and tcp6), and the process holding it must
   be in the job's uplink unit, `tentmaker.slice/tentmaker-uplink-<name>.service` (`cgroup.procs`,
-  then `/proc/<pid>/fd`). A job's connections all leave through its own pasta, so its unit is the
-  job's identity; a connection no job's uplink holds (the host, the podman namespace, another
-  user) gets 404 on every path, the proxy included. The answer is cached per connection.
+  then `/proc/<pid>/fd`), or for container jobs in `tentmaker.slice/tentmaker-podnet-uplink.service`
+  (identified as `actionscache.PodnetJob`, the only peer allowed to send `Host:
+  host.containers.internal`). A podnet connection receives the active job's grant when one job (or
+  multiple confirmed writers of the same repo and ref) runs, narrows to default-branch read-only
+  when concurrent jobs of one repo run on different refs, and fails closed to 404 when repos differ
+  or any grant is revoked. Any connection no job or podnet uplink holds gets 404 on every path. The
+  answer is cached per connection.
 - Hold: jobs share the runner uid, so one can pass as another. A job writes only while every
   other job on the device is a confirmed writer of its repo and ref (`Service.Hold`, re-applied
   at job start, confirm, end, failed boot and restart; checked through commit).

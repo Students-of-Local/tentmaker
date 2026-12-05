@@ -206,7 +206,7 @@ func TestDockerShim(t *testing.T) {
 	}
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real docker")
-	must(t, os.WriteFile(real, []byte("#!/bin/bash\nprintf '%s\\n' \"$@\"\necho \"R=${ACTIONS_RESULTS_URL:-}\"\necho \"C=${ACTIONS_CACHE_URL:-}\"\n"), 0o755))
+	must(t, os.WriteFile(real, []byte("#!/bin/bash\nprintf '%s\\n' \"$@\"\necho \"R=${ACTIONS_RESULTS_URL:-}\"\necho \"C=${ACTIONS_CACHE_URL:-}\"\necho \"V2=${ACTIONS_CACHE_SERVICE_V2:-}\"\necho \"T=${TURBO_API:-}\"\n"), 0o755))
 	shim := filepath.Join(dir, "docker")
 	must(t, os.WriteFile(shim, []byte(dockerShim(real)), 0o755))
 	run := func(env []string, args ...string) string {
@@ -225,24 +225,34 @@ func TestDockerShim(t *testing.T) {
 		"ACTIONS_RESULTS_URL=http://127.0.0.1:7436/",
 		"ACTIONS_CACHE_URL=http://127.0.0.1:7436/",
 	}
+	localCtr := append(append([]string(nil), gh...),
+		"TENTMAKER_CONTAINER_CACHE_URL=http://host.containers.internal:7437/",
+		"TURBO_API=http://127.0.0.1:7436",
+	)
 	for _, c := range []struct {
 		name string
 		env  []string
 		args []string
 		want string
 	}{
-		{"container step", gh, []string{"create", "-e", "ACTIONS_RESULTS_ORL", "-e", "ACTIONS_CACHE_ORL", "img"},
+		{"container step fallback without bridge", gh, []string{"create", "-e", "ACTIONS_RESULTS_ORL", "-e", "ACTIONS_CACHE_ORL", "img"},
 			"create\n--pids-limit\n4096\n-e\nACTIONS_RESULTS_URL\n-e\nACTIONS_CACHE_URL\n-e\nACTIONS_RESULTS_ORL\n-e\nACTIONS_CACHE_ORL\nimg\n" +
-				"R=https://results-receiver.actions.githubusercontent.com/\nC=https://acghub.actions.githubusercontent.com/x/\n"},
-		{"exec in a job container", gh, []string{"exec", "--env=ACTIONS_RESULTS_ORL", "ctr", "sh"},
+				"R=https://results-receiver.actions.githubusercontent.com/\nC=https://acghub.actions.githubusercontent.com/x/\nV2=\nT=\n"},
+		{"container step uses local podnet cache bridge", localCtr, []string{"create", "-e", "ACTIONS_RESULTS_ORL", "-e", "ACTIONS_CACHE_ORL", "img"},
+			"create\n--pids-limit\n4096\n-e\nACTIONS_RESULTS_URL\n-e\nACTIONS_CACHE_SERVICE_V2\n-e\nACTIONS_CACHE_URL\n-e\nTURBO_API\n-e\nACTIONS_RESULTS_ORL\n-e\nACTIONS_CACHE_ORL\nimg\n" +
+				"R=http://host.containers.internal:7437/\nC=http://host.containers.internal:7437/\nV2=True\nT=http://host.containers.internal:7437\n"},
+		{"exec in a job container with bridge", localCtr, []string{"exec", "--env=ACTIONS_RESULTS_ORL", "ctr", "sh"},
+			"exec\n-e\nACTIONS_RESULTS_URL\n-e\nACTIONS_CACHE_SERVICE_V2\n-e\nTURBO_API\n--env=ACTIONS_RESULTS_ORL\nctr\nsh\n" +
+				"R=http://host.containers.internal:7437/\nC=http://127.0.0.1:7436/\nV2=True\nT=http://host.containers.internal:7437\n"},
+		{"exec in a job container fallback", gh, []string{"exec", "--env=ACTIONS_RESULTS_ORL", "ctr", "sh"},
 			"exec\n-e\nACTIONS_RESULTS_URL\n--env=ACTIONS_RESULTS_ORL\nctr\nsh\n" +
-				"R=https://results-receiver.actions.githubusercontent.com/\nC=http://127.0.0.1:7436/\n"},
+				"R=https://results-receiver.actions.githubusercontent.com/\nC=http://127.0.0.1:7436/\nV2=\nT=\n"},
 		{"container run with its own pids limit", gh, []string{"container", "run", "--pids-limit=10", "img"},
-			"container\nrun\n--pids-limit=10\nimg\nR=http://127.0.0.1:7436/\nC=http://127.0.0.1:7436/\n"},
+			"container\nrun\n--pids-limit=10\nimg\nR=http://127.0.0.1:7436/\nC=http://127.0.0.1:7436/\nV2=\nT=\n"},
 		{"no ORL variable set", nil, []string{"run", "-e", "ACTIONS_RESULTS_ORL", "img"},
-			"run\n--pids-limit\n4096\n-e\nACTIONS_RESULTS_ORL\nimg\nR=\nC=\n"},
+			"run\n--pids-limit\n4096\n-e\nACTIONS_RESULTS_ORL\nimg\nR=\nC=\nV2=\nT=\n"},
 		{"other commands", gh, []string{"ps", "-a"},
-			"ps\n-a\nR=http://127.0.0.1:7436/\nC=http://127.0.0.1:7436/\n"},
+			"ps\n-a\nR=http://127.0.0.1:7436/\nC=http://127.0.0.1:7436/\nV2=\nT=\n"},
 	} {
 		if got := run(c.env, c.args...); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)

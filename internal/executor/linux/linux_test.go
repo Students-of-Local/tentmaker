@@ -50,6 +50,10 @@ type fakeHost struct {
 	// when it makes its pause process: "" writes testPausePID, "none"
 	// writes nothing (no pause process came up).
 	pauseFile, pause string
+	// podcacheUp tracks whether PodcacheUnit is running; podcacheDead forces
+	// MainPID=0 after systemd-run to simulate an immediate bind/exec exit.
+	podcacheUp   bool
+	podcacheDead bool
 }
 
 // testNetnsPID is the fake namespace holder; newEnv gives it a network
@@ -62,7 +66,7 @@ const testBootID = "6c3f0c52-0b5e-4d41-9a50-0b9f5e2a7c11"
 
 // testPodnetPID holds the fake network namespace podman's namespaces and
 // the runner's user manager (testManagerPID) share.
-const testPodnetPID, testManagerPID = 4545, 4646
+const testPodnetPID, testManagerPID, testPodcachePID = 4545, 4646, 4747
 
 // testPodnetNS is that namespace; the host's is net:[4026531840].
 const testPodnetNS = "net:[4026533100]"
@@ -83,6 +87,16 @@ func (f *fakeHost) Run(ctx context.Context, c Cmd) (Result, error) {
 	}
 	if err == nil && c.Path == "systemd-run" && slices.Contains(c.Args, "--unit="+PodnsUnit) {
 		f.writePause()
+	}
+	if err == nil && c.Path == "systemd-run" && slices.Contains(c.Args, "--unit="+PodcacheUnit) {
+		f.mu.Lock()
+		f.podcacheUp = !f.podcacheDead
+		f.mu.Unlock()
+	}
+	if c.Path == "systemctl" && len(c.Args) >= 2 && c.Args[0] == "stop" && slices.Contains(c.Args[1:], PodcacheUnit) {
+		f.mu.Lock()
+		f.podcacheUp = false
+		f.mu.Unlock()
 	}
 	return res, err
 }
@@ -178,6 +192,11 @@ func (f *fakeHost) firewallLocked(c Cmd) (Result, bool, error) {
 		return Result{Stdout: strconv.Itoa(pid) + "\n"}, true, nil
 	case c.Path == "systemctl" && len(c.Args) == 4 && a == "show --property=MainPID --value tentmaker-podnet.service":
 		return Result{Stdout: strconv.Itoa(testPodnetPID) + "\n"}, true, nil
+	case c.Path == "systemctl" && len(c.Args) == 4 && a == "show --property=MainPID --value "+PodcacheUnit:
+		if f.podcacheUp {
+			return Result{Stdout: strconv.Itoa(testPodcachePID) + "\n"}, true, nil
+		}
+		return Result{Stdout: "0\n"}, true, nil
 	case c.Path == "systemctl" && len(c.Args) == 4 && a == "show --property=MainPID --value user@"+strconv.Itoa(testUID)+".service":
 		return Result{Stdout: strconv.Itoa(testManagerPID) + "\n"}, true, nil
 	case c.Path == "systemctl" && len(c.Args) == 2 && c.Args[0] == "enable":

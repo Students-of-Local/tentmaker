@@ -404,7 +404,11 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) (err error) {
 		e.dropSlot(spec.Name)
 		return err
 	}
-	if err := e.prepareJob(dir, kind, spec, uid, gid); err != nil {
+	containerCache := ""
+	if kind == core.KindRunner && spec.ActionsCache != "" && e.ensurePodcache(ctx, uid, gid) {
+		containerCache = containerCacheURL()
+	}
+	if err := e.prepareJob(dir, kind, spec, uid, gid, containerCache); err != nil {
 		undo()
 		return err
 	}
@@ -686,7 +690,7 @@ func (e *Executor) jobProps(spec core.ExecSpec, uid int, netns string, maxRun ti
 // prepareJob builds the job's directory as root under the root-owned jobs
 // dir, then hands it to the runner user bottom-up, so no job can swap a path
 // under root's feet while it is being built.
-func (e *Executor) prepareJob(dir, kind string, spec core.ExecSpec, uid, gid int) error {
+func (e *Executor) prepareJob(dir, kind string, spec core.ExecSpec, uid, gid int, containerCache string) error {
 	var linked map[string]bool
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return fmt.Errorf("create the job dir: %w", err)
@@ -727,6 +731,9 @@ func (e *Executor) prepareJob(dir, kind string, spec core.ExecSpec, uid, gid int
 				}
 				for _, kv := range actionsEnv(base) {
 					env.WriteString(kv + "\n")
+				}
+				if containerCache != "" {
+					env.WriteString("TENTMAKER_CONTAINER_CACHE_URL=" + containerCache + "\n")
 				}
 			}
 			// The build caches (internal/buildcache) need no patch: the

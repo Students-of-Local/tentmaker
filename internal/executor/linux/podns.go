@@ -38,7 +38,23 @@ const PodnsUnit = "tentmaker-podns.service"
 const (
 	PodnetUnit       = "tentmaker-podnet.service"
 	PodnetUplinkUnit = "tentmaker-podnet-uplink.service"
+	// PodcacheUnit runs tentmaker podnet-proxy inside podnet so rootless
+	// containers can reach the device's local Actions and build caches via
+	// http://host.containers.internal:7437/.
+	PodcacheUnit = "tentmaker-podcache.service"
 )
+
+// PodnetUplinkCgroup is the cgroup folder of podman's shared pasta uplink,
+// so actionscache.ProcPeers can verify connections arriving from containers.
+func (e *Executor) PodnetUplinkCgroup() string {
+	return filepath.Join(filepath.Dir(e.p.CgroupControllers), Slice, PodnetUplinkUnit)
+}
+
+// containerCacheURL is the base URL containers inside podnet use to reach
+// the device's Actions and build caches.
+func containerCacheURL() string {
+	return "http://host.containers.internal:" + strconv.Itoa(PodcachePort) + "/"
+}
 
 // managerDropIn is the runtime drop-in that puts the runner's user manager
 // in podman's network namespace. It lives under /run, so it never outlives
@@ -89,6 +105,7 @@ func (e *Executor) startPodman(ctx context.Context, uid, gid int, store string) 
 		e.stopPodnet(context.WithoutCancel(ctx))
 		return fmt.Errorf("%v; podman runs only in a network namespace of its own", err)
 	}
+	e.startPodcache(ctx, uid, gid, ns)
 	drop := e.managerDropIn(uid)
 	if err := os.MkdirAll(filepath.Dir(drop), 0o755); err != nil {
 		return err
@@ -111,9 +128,66 @@ func (e *Executor) startPodman(ctx context.Context, uid, gid int, store string) 
 	return e.startPodns(ctx, uid, gid, ns, store)
 }
 
-// stopPodnet stops podman's network namespace and its uplink.
+// stopPodnet stops podman's cache bridge, network namespace and uplink.
 func (e *Executor) stopPodnet(ctx context.Context) {
-	e.stopUnits(ctx, PodnetUplinkUnit, PodnetUnit)
+	e.stopUnits(ctx, PodcacheUnit, PodnetUplinkUnit, PodnetUnit)
+}
+
+// podcacheArgs builds the systemd-run argv for PodcacheUnit inside podnet.
+// It uses the same jobMounts fence as jobs and PodnsUnit so a CI job sharing
+// the runner UID cannot traverse /proc/<pid>/root to reach Tailscale, the
+// runner's systemd user bus, or other users' home directories.
+func (e *Executor) podcacheArgs(uid, gid int, netns string) []string {
+	props := []string{"NetworkNamespacePath=" + netns, "PrivateTmp=yes"}
+	props = append(props, e.jobMounts(uid, e.root)...)
+	return helperArgs(PodcacheUnit, "exec", uid, gid, props,
+		e.guestBinary(), "podnet-proxy",
+		"--listen", ":"+strconv.Itoa(PodcachePort),
+		"--target", "127.0.0.1:"+strconv.Itoa(CachePort))
+}
+
+// startPodcache starts PodcacheUnit in podnet so containers can reach the
+// local Actions and build caches. Best-effort: if the guest binary is not
+// available or starting fails, containers fall back to GitHub's cache.
+func (e *Executor) startPodcache(ctx context.Context, uid, gid int, netns string) bool {
+	if e.o.Binary != nil {
+		if err := e.syncGuestBinary(); err != nil {
+			e.log.Debug("podnet cache bridge skipped: guest binary sync failed", "error", err)
+			return false
+		}
+	}
+	if _, err := os.Stat(e.guestBinary()); err != nil {
+		return false
+	}
+	e.stopUnits(ctx, PodcacheUnit)
+	if _, err := e.h.Run(ctx, Cmd{Path: "systemd-run", Args: e.podcacheArgs(uid, gid, netns), Timeout: 30 * time.Second}); err != nil {
+		e.log.Warn("container cache bridge did not start; container jobs will use GitHub's cache", "error", err)
+		return false
+	}
+	pid, err := e.mainPID(ctx, PodcacheUnit)
+	if err != nil || pid <= 0 {
+		e.log.Warn("container cache bridge exited after start; container jobs will use GitHub's cache", "error", err)
+		e.stopUnits(context.WithoutCancel(ctx), PodcacheUnit)
+		return false
+	}
+	return true
+}
+
+// ensurePodcache verifies PodcacheUnit is running (or starts it inside the
+// existing podnet namespace without restarting podman). Serialized under podMu
+// so concurrent job starts cannot race stopping and restarting the unit.
+func (e *Executor) ensurePodcache(ctx context.Context, uid, gid int) bool {
+	e.podMu.Lock()
+	defer e.podMu.Unlock()
+	if pid, err := e.mainPID(ctx, PodcacheUnit); err == nil && pid > 0 {
+		return true
+	}
+	podPID, err := e.mainPID(ctx, PodnetUnit)
+	if err != nil || podPID <= 0 {
+		return false
+	}
+	netns := filepath.Join(e.p.Proc, strconv.Itoa(podPID), "ns", "net")
+	return e.startPodcache(ctx, uid, gid, netns)
 }
 
 // podmanConf is the runner's containers.conf. Setup writes it, owned by

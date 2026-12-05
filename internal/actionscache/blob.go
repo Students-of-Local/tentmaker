@@ -110,16 +110,28 @@ func azureHeaders(w http.ResponseWriter) {
 }
 
 // blobGrant finds the grant a blob URL's sig names, and checks that the
-// connection belongs to the same job.
+// connection belongs to the same job. PodnetJob uses its own rotated
+// capability and never accepts an individual job's capability (and vice versa).
 func (s *Service) blobGrant(r *http.Request) *grant {
-	g := s.byCapability(r.URL.Query().Get("sig"))
+	sig := r.URL.Query().Get("sig")
+	if len(sig) != 64 {
+		return nil
+	}
+	if s.peerName(r) == PodnetJob {
+		if sig != s.podnetCapability() {
+			return nil
+		}
+		return s.podnetGrant()
+	}
+	g := s.byCapability(sig)
 	if g == nil {
 		return nil
 	}
-	if c := s.jobOf(r); c == nil || c.Job != g.Job {
+	c := s.jobOf(r)
+	if c == nil || c.Job != g.Job {
 		return nil
 	}
-	return g
+	return c
 }
 
 func (s *Service) upload(w http.ResponseWriter, r *http.Request, id string) {
@@ -415,7 +427,12 @@ func (s *Service) commit(u *upload, size int64) (*entry, error) {
 	defer unlock()
 	s.mu.Lock()
 	live := s.uploads[u.id] == u
-	g := s.byJob[u.job]
+	var g *grant
+	if u.job == PodnetJob {
+		g = s.podnetGrantLocked()
+	} else {
+		g = s.byJob[u.job]
+	}
 	s.mu.Unlock()
 	if !live || g == nil {
 		_ = root.Remove(file)

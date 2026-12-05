@@ -189,7 +189,8 @@ func (s *Service) create(g *grant, r *http.Request, q createReq) createResp {
 		ident: who, store: g.Store, blocks: map[string]int64{},
 	}
 	s.mu.Lock()
-	if s.byJob[g.Job] == nil || s.reserved[who] != "" {
+	alive := s.byJob[g.Job] != nil || (g.Job == PodnetJob && s.podnetGrantLocked() != nil)
+	if !alive || s.reserved[who] != "" {
 		s.mu.Unlock()
 		_ = root.RemoveAll(stagingName(id))
 		return createResp{Message: "another job is creating an entry with this key and version"}
