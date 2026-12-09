@@ -54,8 +54,12 @@ type Worker struct {
 	limits core.Resources
 	// poolCPUs is, per executor, the CPU limit its last SetPoolLimit applied;
 	// an executor whose last call failed has no entry.
-	poolCPUs  map[string]float64
-	statePath string
+	poolCPUs map[string]float64
+	// appliedLimits remembers the last effective (mem, cpus, limitCPUs) each
+	// executor's SetPoolLimit applied cleanly, so unchanged ticks skip
+	// redundant host calls (e.g. systemctl set-property every second).
+	appliedLimits map[string]appliedLimit
+	statePath     string
 
 	tickMu sync.Mutex // one Tick (or Shutdown) at a time
 	saveMu sync.Mutex
@@ -863,22 +867,43 @@ func testWorkers(limits core.Resources, ceiling float64) int {
 	return max(1, n)
 }
 
+type appliedLimit struct {
+	effMem    int64
+	effCPUs   float64
+	limitCPUs float64
+}
+
 func (w *Worker) applyPoolLimits(ctx context.Context, d core.Decision) {
 	for _, e := range w.execs {
 		w.mu.Lock()
 		use, _ := w.inUse(e.name)
+		want := appliedLimit{
+			effMem:    max(d.Limit.MemoryBytes, use.MemoryBytes),
+			effCPUs:   math.Max(d.Limit.CPUs, use.CPUs),
+			limitCPUs: d.Limit.CPUs,
+		}
+		prev, ok := w.appliedLimits[e.name]
+		curCPUs, hasCPUs := w.poolCPUs[e.name]
 		w.mu.Unlock()
+		if ok && hasCPUs && prev == want && curCPUs == d.Limit.CPUs {
+			continue
+		}
 		pctx, cancel := context.WithTimeout(ctx, execTimeout)
 		err := e.ex.SetPoolLimit(pctx, d.Limit, use)
 		cancel()
 		w.mu.Lock()
 		if err != nil {
 			delete(w.poolCPUs, e.name)
+			delete(w.appliedLimits, e.name)
 		} else {
 			if w.poolCPUs == nil {
 				w.poolCPUs = map[string]float64{}
 			}
+			if w.appliedLimits == nil {
+				w.appliedLimits = map[string]appliedLimit{}
+			}
 			w.poolCPUs[e.name] = d.Limit.CPUs
+			w.appliedLimits[e.name] = want
 		}
 		w.mu.Unlock()
 		if err != nil {
@@ -920,6 +945,7 @@ func (w *Worker) maybeReset(ctx context.Context, now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.resetting = false
+	w.appliedLimits = nil
 	if !ok {
 		if freed && w.st.Held != nil {
 			w.log.Info("cache hold ended: the reset failed after it released every repo's data", "repo", w.st.Held.Repo)

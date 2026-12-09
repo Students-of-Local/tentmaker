@@ -175,3 +175,46 @@ func TestTestWorkersAreTheWholeCPUsOfTheCeiling(t *testing.T) {
 		}
 	}
 }
+
+// applyPoolLimits skips SetPoolLimit on ticks where the effective pool limit
+// has not changed, and retries immediately after a change or a failure.
+func TestSetPoolLimitDeduplicatedWhenUnchanged(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, runnerRepo(repoApp))
+	w := r.addWorker("alpha", 2)
+	d := admit(2)
+	d.Limit.CPUs = 4
+	w.budget.set(d)
+
+	// First tick reconciles and may run an initial Reset; record baseline
+	// calls, then verify 5 unchanged ticks trigger zero extra calls.
+	r.tick()
+	r.tick()
+	_, _, base := w.ex.PoolLimit()
+	for i := 0; i < 5; i++ {
+		r.tick()
+	}
+	if _, _, calls := w.ex.PoolLimit(); calls != base {
+		t.Fatalf("SetPoolLimit calls = %d across 5 unchanged ticks, want %d", calls, base)
+	}
+
+	d.Limit.CPUs = 8
+	w.budget.set(d)
+	r.tick()
+	r.tick()
+	if _, _, calls := w.ex.PoolLimit(); calls != base+1 {
+		t.Fatalf("SetPoolLimit calls = %d after one limit change, want %d", calls, base+1)
+	}
+
+	// A failed call is never cached: the next tick retries until it succeeds.
+	d.Limit.CPUs = 6
+	w.budget.set(d)
+	w.ex.SetPoolLimitErr(errors.New("transient"))
+	r.tick()
+	w.ex.SetPoolLimitErr(nil)
+	r.tick()
+	r.tick()
+	if _, _, calls := w.ex.PoolLimit(); calls != base+3 {
+		t.Fatalf("SetPoolLimit calls = %d after failure + recovery, want %d", calls, base+3)
+	}
+}
