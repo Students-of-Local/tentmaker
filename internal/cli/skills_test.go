@@ -64,6 +64,10 @@ func TestSkillsInstallValidationErrors(t *testing.T) {
 		{"skills", "install", "--dir", dest, "--skill", "does-not-exist", "--json"},
 		{"skills", "install", "--agent", "bogus", "--json"},
 		{"skills", "install", "--agent", "claude", "--dir", dest, "--json"},
+		{"skills", "install", "--dir", "", "--json"},
+		{"skills", "install", "--agent", "", "--json"},
+		{"skills", "install", "codex", "--json"},
+		{"skills", "list", "extra", "--json"},
 		{"skills", "bogus", "--json"},
 	}
 	for _, argv := range cases {

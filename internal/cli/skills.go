@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +34,12 @@ func (a *app) cmdSkills(args []string) (any, error) {
 
 func (a *app) cmdSkillsList(args []string) (any, error) {
 	f := a.flags("skills list", usageSkills)
-	if _, err := a.parse(f, args); err != nil {
+	pos, err := a.parse(f, args)
+	if err != nil {
 		return nil, err
+	}
+	if len(pos) > 0 {
+		return nil, &cliError{code: ExitUsage, msg: "skills list takes no positional arguments", fix: "run: tentmaker skills list [--json]"}
 	}
 	list, err := skills.List()
 	if err != nil {
@@ -58,23 +63,39 @@ func (a *app) cmdSkillsInstall(args []string) (any, error) {
 	dir := f.String("dir", "", "explicit destination skills folder")
 	var only multi
 	f.Var(&only, "skill", "install only this skill (repeatable)")
-	if _, err := a.parse(f, args); err != nil {
+	pos, err := a.parse(f, args)
+	if err != nil {
 		return nil, err
 	}
-	if *agent != "" && *dir != "" {
+	if len(pos) > 0 {
+		return nil, &cliError{code: ExitUsage, msg: fmt.Sprintf("unexpected argument %q", pos[0]), fix: "pass --agent NAME or --dir PATH"}
+	}
+	visited := map[string]bool{}
+	f.Visit(func(fl *flag.Flag) { visited[fl.Name] = true })
+	if visited["agent"] && visited["dir"] {
 		return nil, &cliError{code: ExitUsage, msg: "pass either --agent or --dir, not both", fix: "choose one destination: --agent claude or --dir PATH"}
 	}
-	if *agent == "" && *dir == "" {
+	if visited["dir"] && strings.TrimSpace(*dir) == "" {
+		return nil, &cliError{code: ExitUsage, msg: "--dir must not be empty", fix: "pass a destination directory path, like --dir ~/.claude/skills"}
+	}
+	if visited["agent"] && strings.TrimSpace(*agent) == "" {
+		return nil, &cliError{code: ExitUsage, msg: "--agent must not be empty", fix: "use --agent claude, gemini, codex, cursor, or all"}
+	}
+	if !visited["agent"] && !visited["dir"] {
 		*agent = "claude"
 	}
 	var targets []string
-	if *dir != "" {
+	if visited["dir"] {
 		abs, err := filepath.Abs(*dir)
 		if err != nil {
 			return nil, fail("", "%v", err)
 		}
 		targets = []string{abs}
 	} else {
+		// Validate --agent before resolving home so invalid agent names always return ExitUsage.
+		if _, err := agentSkillDirs("/home", *agent); err != nil {
+			return nil, &cliError{code: ExitUsage, msg: err.Error(), fix: "use --agent claude, gemini, codex, cursor, or all"}
+		}
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
 			return nil, fail("pass --dir PATH explicitly", "could not determine home directory")
