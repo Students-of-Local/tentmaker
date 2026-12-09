@@ -113,6 +113,11 @@ func (c controller) MigrateWorkflows(ctx context.Context, path, platform string,
 	return v, mcpErr(err)
 }
 
+func (c controller) AuditRepo(ctx context.Context, path, base string, maxLines int) (any, error) {
+	v, err := c.a.auditRepo(ctx, path, base, maxLines)
+	return v, mcpErr(err)
+}
+
 func (c controller) InstallOnDevice(ctx context.Context, host, channel, memory, boost string) (any, error) {
 	v, err := c.a.installOnDevice(ctx, host, mesh.InstallArgs{Channel: channel, Memory: memory, BoostMemory: boost})
 	return v, mcpErr(err)

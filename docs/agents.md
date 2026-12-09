@@ -89,6 +89,7 @@ claude mcp add tentmaker -- tentmaker mcp --root /home/alice/src/myproject
 | `pause` | yes | Take no new jobs until `resume`. Survives restarts. |
 | `resume` | yes | Take jobs again. |
 | `migrate_workflows` | yes, with `write` | Report (default) or rewrite `runs-on` lines in a local checkout. |
+| `audit_repo` | no | Read-only offline check of a local repo for slow/broken CI workflows, vacuous or sleep-heavy tests, and PR-craft issues (oversized diff, missing tests, conflicts, secret files). |
 | `install_on_device` | yes, on the other host | Install and set up Tentmaker on a tailnet host over Tailscale SSH. |
 | `update` | yes | Update to the newest release on a channel, with rollback. Passing `channel` also saves it for auto-updates (the CLI's `update --channel` does not; use `setup --yes --channel`). |
 

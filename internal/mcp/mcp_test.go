@@ -256,7 +256,7 @@ func TestFullSession(t *testing.T) {
 	if err := json.Unmarshal(m.Result, &list); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"status", "pool", "doctor", "set_budget", "add_repo", "remove_repo", "pause", "resume", "migrate_workflows",
+	want := []string{"status", "pool", "doctor", "set_budget", "add_repo", "remove_repo", "pause", "resume", "migrate_workflows", "audit_repo",
 		"install_on_device", "update", "runs", "logs", "rerun", "stats", "wait_for_run", "tests", "flaky", "why_failed", "debug_exec",
 		"sandbox_create", "sandbox_exec", "sandbox_cp", "sandbox_ls", "sandbox_rm"}
 	if len(list.Tools) != len(want) {

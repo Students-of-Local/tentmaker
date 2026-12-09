@@ -48,6 +48,8 @@ tentmaker join                    Lend this device to a pool: the code is read f
 tentmaker leave                   Drop out of the pool this device joined (needs root).
 tentmaker migrate [PATH] [--platform linux|macos|windows] [--write] [--all]
 tentmaker migrate --pr [PATH] [--platform linux|macos|windows] [--all]
+tentmaker audit [PATH] [--base REF] [--max-lines N] [--json]
+                                  Check CI workflows, vacuous/slow tests, and PR readiness (offline).
 tentmaker pause [--for DURATION] [REASON...]
 tentmaker resume
 tentmaker doctor [--json]        Every check; with a problem, ends with "first fix: <fix>"
@@ -90,7 +92,7 @@ Commands that change the device (setup, budget set, schedule add/remove, repo ad
 connect, pause, resume, update, rollback, uninstall, rerun, alerts test, debug) need root or
 Administrator and exit 3 with the exact command to rerun (`sudo tentmaker ...`, or "open
 PowerShell as Administrator"). status, pool, budget, repo list, doctor, logs, runs, stats,
-tests, flaky, why, version and migrate do not.
+tests, flaky, why, version, audit and migrate do not.
 
 ## Run history: runs, logs, rerun, stats
 

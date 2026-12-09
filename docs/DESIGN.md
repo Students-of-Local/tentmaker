@@ -72,6 +72,7 @@ internal/actionscache/    GitHub Actions cache service for Linux runner jobs
 internal/buildcache/      Bazel, Gradle and Turborepo remote build caches beside it
 internal/executor/joblog/ reads a job's log from its job folder without following the job's links
 internal/testresults/     finds JUnit reports in a job's workspace and go test -json in its log
+internal/audit/           read-only local repo audit: CI speed, vacuous/slow test smells, PR readiness
 internal/service/         install the daemon as a systemd / launchd / Windows service
 internal/update/          stable/dev channels, verified self-update with rollback
 internal/httpsafe/        redirect policy that keeps credential headers on their origin
