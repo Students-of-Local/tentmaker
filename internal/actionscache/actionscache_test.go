@@ -953,7 +953,11 @@ func (h *harness) budgetSave(b int64, key string, data []byte) (bool, string) {
 		h.t.Fatal(err)
 	}
 	defer h.svc.Revoke("tm-" + key)
-	return h.client("tm-"+key, "").save(key, ver, data, 4096)
+	chunk := 4096
+	if q := len(data) / 4; q > chunk {
+		chunk = q
+	}
+	return h.client("tm-"+key, "").save(key, ver, data, chunk)
 }
 
 // keys lists the repo's entries, oldest first, after checking that the
@@ -1049,12 +1053,12 @@ func TestDownloadPinsEntry(t *testing.T) {
 	const budget = 64 * mib
 	c := newClock()
 	h := newHarness(t, Options{Now: c.now})
-	a := randBytes(24 * mib) // more than loopback buffers, so the GET stays open
+	a := bytes.Repeat([]byte{0x41}, 24*mib) // more than loopback buffers, so the GET stays open
 	if ok, msg := h.budgetSave(budget, "a", a); !ok {
 		t.Fatal(msg)
 	}
 	c.add(time.Hour)
-	if ok, msg := h.budgetSave(budget, "b", randBytes(24*mib)); !ok {
+	if ok, msg := h.budgetSave(budget, "b", bytes.Repeat([]byte{0x42}, 24*mib)); !ok {
 		t.Fatal(msg)
 	}
 	reader := h.job("tm-reader", BranchScope("main"), BranchScope("main"), Read, "")
@@ -1074,7 +1078,7 @@ func TestDownloadPinsEntry(t *testing.T) {
 	c.add(time.Hour) // past lookupGrace: only the download pins a now
 
 	// a is the oldest but downloading, so b goes.
-	if ok, msg := h.budgetSave(budget, "c", randBytes(24*mib)); !ok {
+	if ok, msg := h.budgetSave(budget, "c", bytes.Repeat([]byte{0x43}, 24*mib)); !ok {
 		t.Fatal(msg)
 	}
 	if got := h.keys(budget); !slices.Equal(got, []string{"a", "c"}) {
@@ -1082,7 +1086,8 @@ func TestDownloadPinsEntry(t *testing.T) {
 	}
 	// 48 MiB fits only if a goes: refused.
 	c.add(time.Hour)
-	if ok, msg := h.budgetSave(budget, "d", randBytes(48*mib)); ok || !strings.Contains(msg, denied) {
+	big := bytes.Repeat([]byte{0x44}, 48*mib)
+	if ok, msg := h.budgetSave(budget, "d", big); ok || !strings.Contains(msg, denied) {
 		t.Fatalf("a save that needed the downloading entry: %v %q", ok, msg)
 	}
 	rest, err := io.ReadAll(res.Body)
@@ -1093,7 +1098,7 @@ func TestDownloadPinsEntry(t *testing.T) {
 	// Once the download ends, a may go.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		ok, msg := h.budgetSave(budget, fmt.Sprint("e", time.Now().UnixNano()), randBytes(48*mib))
+		ok, msg := h.budgetSave(budget, fmt.Sprint("e", time.Now().UnixNano()), big)
 		if ok {
 			break
 		}
