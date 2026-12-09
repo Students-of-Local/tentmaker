@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/baney75/tentmaker/internal/core"
 	"github.com/baney75/tentmaker/internal/repocache"
@@ -613,5 +614,45 @@ func TestContainersWarmIgnoresLinksOut(t *testing.T) {
 	writeImages(t, store)
 	if !v.e.cache.ContainersWarm(c) {
 		t.Fatal("a store with an image reads as cold")
+	}
+}
+
+// checkStore queries podman and podman.service concurrently and fails the
+// bind if the batched prune+ps check finds any leftover container.
+func TestContainerStoreChecksParallelAndRejectsLeftover(t *testing.T) {
+	t.Parallel()
+	v, _ := storeTestEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	inInfo := 0
+	bothIn := make(chan struct{})
+	base := v.f.respond
+	v.f.respond = func(c Cmd) (Result, error) {
+		a := strings.Join(c.Args, " ")
+		if strings.Contains(a, "info --format") {
+			mu.Lock()
+			inInfo++
+			if inInfo == 2 {
+				close(bothIn)
+			}
+			mu.Unlock()
+			select {
+			case <-bothIn:
+			case <-ctx.Done():
+				return Result{Code: 1}, ctx.Err()
+			}
+		}
+		if strings.Contains(a, "podman ps -aq") && strings.Contains(a, "podman rm -af") {
+			return Result{Stdout: "deadbeef1234\n"}, nil
+		}
+		return base(c)
+	}
+	must(t, v.e.Start(ctx, cachedSpec("chk-app", core.KindCheck, "acme/app")))
+	if _, bound, _ := v.e.boundStore(); bound {
+		t.Fatal("store remained bound when batched prune+ps reported a leftover container")
+	}
+	if !strings.Contains(v.logs.String(), "containers left in the store") {
+		t.Fatalf("expected leftover container error in logs:\n%s", v.logs.String())
 	}
 }

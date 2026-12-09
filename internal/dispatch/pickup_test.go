@@ -1,6 +1,8 @@
 package dispatch
 
 import (
+	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,5 +233,48 @@ func TestRefusedPollAfterLongPaceRetriesSoon(t *testing.T) {
 	pf.cheap.Store(true)
 	if d := waitPoll(time.Hour); d > pollMin+time.Second {
 		t.Fatalf("next poll %v after the refused one, want at most %v", d, pollMin+time.Second)
+	}
+}
+
+type barrierForge struct {
+	*fakeforge.Forge
+	target int32
+	in     atomic.Int32
+	once   sync.Once
+	ready  chan struct{}
+}
+
+func (f *barrierForge) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error) {
+	if f.in.Add(1) >= f.target {
+		f.once.Do(func() { close(f.ready) })
+	}
+	select {
+	case <-f.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return f.Forge.QueuedJobs(ctx, repo)
+}
+
+// Broker.Tick polls multiple due repos concurrently so one slow forge call
+// does not stall pickup on the rest.
+func TestBrokerPollsDueReposConcurrently(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoSite))
+	bf := &barrierForge{Forge: r.forge, target: 2, ready: make(chan struct{})}
+	r.broker = NewBroker(BrokerOptions{
+		Config:   r.cfg,
+		Forges:   map[string]core.Forge{"github": bf},
+		StateDir: r.bdir,
+		Log:      r.log,
+		Now:      r.clk.Now,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.broker.Tick(ctx); err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	if got := bf.in.Load(); got < 2 {
+		t.Fatalf("concurrent QueuedJobs = %d, want at least 2", got)
 	}
 }

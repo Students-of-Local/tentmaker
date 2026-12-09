@@ -43,7 +43,10 @@ const (
 	// read, and heads with work waiting are read every poll.
 	statusRecheck = 15 * time.Second
 	// headWorkers bounds how many heads a checks poll plans at once.
-	headWorkers     = 4
+	headWorkers = 4
+	// pollWorkers bounds how many due repos Broker.Tick polls at once so
+	// one slow forge call does not stall other repos' job pickup.
+	pollWorkers     = 4
 	tickSlack       = 100 * time.Millisecond
 	identifyTimeout = 30 * time.Second
 	workerSilence   = 2 * time.Minute

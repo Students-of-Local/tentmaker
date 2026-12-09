@@ -1187,20 +1187,30 @@ func (b *Broker) Tick(ctx context.Context) error {
 	b.tickMu.Lock()
 	defer b.tickMu.Unlock()
 	now := b.now()
+	var due []*repoState
 	for _, r := range b.repos {
 		b.mu.Lock()
 		// Run ticks every second; the slack keeps a 2 s poll from slipping
 		// to 3 s when a tick lands a hair early.
-		due := !r.denied && !now.Add(tickSlack).Before(r.next)
+		if !r.denied && !now.Add(tickSlack).Before(r.next) {
+			due = append(due, r)
+		}
 		b.mu.Unlock()
-		if !due {
-			continue
+	}
+	if len(due) == 1 {
+		b.pollRepo(ctx, due[0], now)
+	} else if len(due) > 1 {
+		sem := make(chan struct{}, pollWorkers)
+		var wg sync.WaitGroup
+		for _, r := range due {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(r *repoState) {
+				defer func() { <-sem; wg.Done() }()
+				b.pollRepo(ctx, r, now)
+			}(r)
 		}
-		if r.mode == "checks" {
-			b.pollChecks(ctx, r, now)
-		} else {
-			b.pollRunner(ctx, r, now)
-		}
+		wg.Wait()
 	}
 	b.sweepSilent(ctx, now)
 	b.monitor(ctx, now)
@@ -1210,6 +1220,14 @@ func (b *Broker) Tick(ctx context.Context) error {
 	b.pruneArchivesLocked()
 	b.mu.Unlock()
 	return b.save()
+}
+
+func (b *Broker) pollRepo(ctx context.Context, r *repoState, now time.Time) {
+	if r.mode == "checks" {
+		b.pollChecks(ctx, r, now)
+		return
+	}
+	b.pollRunner(ctx, r, now)
 }
 
 // polledLocked schedules the next poll after a good one. A forge whose

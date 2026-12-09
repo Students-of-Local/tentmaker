@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/baney75/tentmaker/internal/config"
@@ -273,32 +274,49 @@ func (e *Executor) checkStore(ctx context.Context, uid int) string {
 	if p := e.podnsProblem(ctx, uid); p != "" {
 		return p
 	}
-	// Both ways a job reaches podman: its own CLI, and the service behind
-	// DOCKER_HOST, which the socket starts on demand and which must find
-	// the same store.
+	// Check both ways a job reaches podman in parallel: its own CLI, and the
+	// service behind DOCKER_HOST, which the socket starts on demand and must
+	// find the same store. Running them together halves the wait on hosts
+	// where `podman info` scans package metadata.
 	sock := "unix://" + filepath.Join(e.runtimeDir(uid), "podman", "podman.sock")
-	for _, via := range [][]string{nil, {"--remote", "--url", sock}} {
-		args := append(append([]string{"podman"}, via...), "info", "--format", "{{.Store.GraphRoot}}")
-		res, err := e.h.Run(ctx, e.asRunner(uid, time.Minute, args...))
-		what := "podman"
-		if via != nil {
-			what = "podman's service"
-		}
-		if err != nil {
-			return fmt.Sprintf("%s info: %v: %s", what, err, trunc(strings.TrimSpace(res.Stderr), 300))
-		}
-		if got := strings.TrimSpace(res.Stdout); got != e.storeMount() {
-			return fmt.Sprintf("%s's graphroot is %q, not %s", what, trunc(got, 120), e.storeMount())
+	checks := [][]string{nil, {"--remote", "--url", sock}}
+	problems := make([]string, len(checks))
+	var wg sync.WaitGroup
+	for i, via := range checks {
+		wg.Add(1)
+		go func(idx int, via []string) {
+			defer wg.Done()
+			args := append(append([]string{"podman"}, via...), "info", "--format", "{{.Store.GraphRoot}}")
+			res, err := e.h.Run(ctx, e.asRunner(uid, time.Minute, args...))
+			what := "podman"
+			if via != nil {
+				what = "podman's service"
+			}
+			if err != nil {
+				problems[idx] = fmt.Sprintf("%s info: %v: %s", what, err, trunc(strings.TrimSpace(res.Stderr), 300))
+				return
+			}
+			if got := strings.TrimSpace(res.Stdout); got != e.storeMount() {
+				problems[idx] = fmt.Sprintf("%s's graphroot is %q, not %s", what, trunc(got, 120), e.storeMount())
+			}
+		}(i, via)
+	}
+	wg.Wait()
+	for _, p := range problems {
+		if p != "" {
+			return p
 		}
 	}
-	// Run the four prune commands in one runuser session so a container store
-	// bind pays PAM/session startup once instead of four times; -e fails fast
-	// on any prune error so leftover state is never missed.
-	const pruneScript = "podman pod rm -af && podman rm -af && podman volume prune -f && podman network prune -f"
-	if res, err := e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, "sh", "-ec", pruneScript)); err != nil {
+	// Run the four prune commands and the leftover check in one runuser
+	// session so a container store bind pays PAM/session startup once instead
+	// of five times; -e fails fast on any prune error so leftover state is
+	// never missed.
+	const pruneAndVerify = "podman pod rm -af >/dev/null && podman rm -af >/dev/null && podman volume prune -f >/dev/null && podman network prune -f >/dev/null && podman ps -aq"
+	res, err := e.h.Run(ctx, e.asRunner(uid, 10*time.Minute, "sh", "-ec", pruneAndVerify))
+	if err != nil {
 		return fmt.Sprintf("prune store: %v: %s", err, trunc(strings.TrimSpace(res.Stderr), 300))
 	}
-	if res, err := e.h.Run(ctx, e.asRunner(uid, time.Minute, "podman", "ps", "-aq")); err != nil || strings.TrimSpace(res.Stdout) != "" {
+	if strings.TrimSpace(res.Stdout) != "" {
 		return "containers left in the store"
 	}
 	return ""
