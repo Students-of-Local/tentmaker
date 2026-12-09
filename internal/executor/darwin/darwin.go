@@ -95,8 +95,11 @@ type Options struct {
 	Phase func(name string)
 }
 
-// Pins are the checksums Install verifies downloads against.
-type Pins struct{ TartSHA256, SoftnetSHA256 string }
+// Pins are the checksums Install and runner caching verify downloads against.
+type Pins struct {
+	TartSHA256, SoftnetSHA256          string
+	RunnerSHA256OSX, RunnerSHA256Linux string
+}
 
 // DefaultImages are the pinned guest images.
 func DefaultImages() map[string]string {
@@ -274,8 +277,16 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 		e.log.Warn("job failed to start", "executor", Name, "name", spec.Name, "stage", stage, "error", err.Error(), "vm_deleted", deleted)
 		return &ErrBoot{Stage: stage, Err: err, Deleted: deleted}
 	}
+	var shareDirs []string
+	hasLocalRunner := false
+	if kind == core.KindRunner {
+		if dir := e.ensureRunnerArchive(ctx, spec.Platform.OS); dir != "" {
+			shareDirs = append(shareDirs, "tentmaker-runner:"+dir+":ro")
+			hasLocalRunner = true
+		}
+	}
 	life := maxDuration(spec.MaxDuration)
-	if stage, err := e.boot(ctx, j, image, spec.Limits, life); err != nil {
+	if stage, err := e.boot(ctx, j, image, spec.Limits, life, shareDirs); err != nil {
 		return fail(stage, err)
 	}
 	var c Cmd
@@ -297,7 +308,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 		c = e.tart(life, "exec", "-i", vm, guestBinary, "check-run", "--out", guestOut)
 		c.Stdin = bundle
 	} else {
-		c = e.tart(life, "exec", "-i", vm, "/bin/bash", "-c", runnerScript(spec.Platform.OS, spec.TestWorkers))
+		c = e.tart(life, "exec", "-i", vm, "/bin/bash", "-c", runnerScript(e.runnerPinFor(spec.Platform.OS), spec.Platform.OS, spec.TestWorkers, hasLocalRunner))
 		c.Stdin = append(append([]byte(nil), spec.Grant.Secret...), '\n')
 	}
 	p, err := e.t.Spawn(c, filepath.Join(e.logDir(), "job-"+vm+".log"))
@@ -388,9 +399,52 @@ func vmSize(l core.Resources) (mib, cpus int64) {
 	return mib, cpus
 }
 
+func (e *Executor) runnerCacheDir() string {
+	return filepath.Join(e.o.CacheDir, "dist", "runner")
+}
+
+func (p RunnerPin) filename() string {
+	return "actions-runner-" + p.Asset + "-" + p.Version + ".tar.gz"
+}
+
+func (e *Executor) runnerPinFor(guestOS string) RunnerPin {
+	p := runnerPin(guestOS)
+	if e.o.Pins != nil {
+		if guestOS == "macos" && e.o.Pins.RunnerSHA256OSX != "" {
+			p.SHA256 = e.o.Pins.RunnerSHA256OSX
+		} else if guestOS != "macos" && e.o.Pins.RunnerSHA256Linux != "" {
+			p.SHA256 = e.o.Pins.RunnerSHA256Linux
+		}
+	}
+	return p
+}
+
+// ensureRunnerArchive returns the host directory holding the verified
+// actions/runner tarball for guestOS, downloading it once when needed.
+// Any failure returns "" so the guest falls back to downloading it directly.
+func (e *Executor) ensureRunnerArchive(ctx context.Context, guestOS string) string {
+	pin := e.runnerPinFor(guestOS)
+	dir := e.runnerCacheDir()
+	dst := filepath.Join(dir, pin.filename())
+	if err := fetchVerified(ctx, e.t, pin.URL(), dst, pin.SHA256); err != nil {
+		return ""
+	}
+	return dir
+}
+
+// agentPollStep returns the next sleep duration while waiting for the Tart
+// guest agent: starts at 100 ms so fast VMs begin immediately, then doubles
+// up to 1 s.
+func agentPollStep(step time.Duration) time.Duration {
+	if step <= 0 {
+		return 100 * time.Millisecond
+	}
+	return min(step*2, time.Second)
+}
+
 // boot clones the image, sizes the clone, runs it headless on Softnet and
 // waits for the guest agent. It returns the failing stage.
-func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resources, life time.Duration) (string, error) {
+func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resources, life time.Duration, shareDirs []string) (string, error) {
 	if _, err := e.t.Run(ctx, e.tart(time.Hour, "clone", image, j.vm)); err != nil {
 		return "clone", err
 	}
@@ -398,8 +452,13 @@ func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resour
 	if _, err := e.t.Run(ctx, e.tart(time.Minute, "set", "--memory", strconv.FormatInt(mib, 10), "--cpu", strconv.FormatInt(cpus, 10), j.vm)); err != nil {
 		return "set", err
 	}
-	run := e.tart(life+e.o.AgentTimeout+10*time.Minute, "run", "--no-graphics", "--net-softnet",
-		"--net-softnet-allow="+SoftnetAllow, "--net-softnet-block="+SoftnetBlock, j.vm)
+	runArgs := []string{"run", "--no-graphics", "--net-softnet",
+		"--net-softnet-allow=" + SoftnetAllow, "--net-softnet-block=" + SoftnetBlock}
+	for _, d := range shareDirs {
+		runArgs = append(runArgs, "--dir="+d)
+	}
+	runArgs = append(runArgs, j.vm)
+	run := e.tart(life+e.o.AgentTimeout+10*time.Minute, runArgs...)
 	p, err := e.t.Spawn(run, filepath.Join(e.logDir(), "vm-"+j.vm+".log"))
 	if err != nil {
 		return "run", err
@@ -408,6 +467,7 @@ func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resour
 	j.vmProc = p
 	e.mu.Unlock()
 	deadline := e.o.Now().Add(e.o.AgentTimeout)
+	var step time.Duration
 	for {
 		select {
 		case <-p.Done():
@@ -423,7 +483,8 @@ func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resour
 		if e.o.Now().After(deadline) {
 			return "agent", fmt.Errorf("the guest agent did not answer within %s", e.o.AgentTimeout)
 		}
-		e.o.Sleep(2 * time.Second)
+		step = agentPollStep(step)
+		e.o.Sleep(step)
 	}
 }
 
@@ -701,23 +762,29 @@ func (e *Executor) CheckResult(ctx context.Context, name string) (core.CheckResu
 }
 
 // runnerScript runs inside the VM through the guest agent. The JIT config
-// arrives on stdin, one line. The runner is downloaded and checked in the
-// guest, so nothing from the host is copied in.
-func runnerScript(guestOS string, workers int) string {
-	pin := runnerPin(guestOS)
+// arrives on stdin, one line. When localShare is true, the verified runner
+// tarball is mounted read-only via VirtioFS so the guest copies it at local
+// speed and falls back to curl only if absent.
+func runnerScript(pin RunnerPin, guestOS string, workers int, localShare bool) string {
 	check := "sha256sum -c --quiet -"
+	shared := "/mnt/shared/tentmaker-runner/" + pin.filename()
 	if guestOS == "macos" {
 		check = "shasum -a 256 -c --quiet -"
+		shared = "/Volumes/My Shared Files/tentmaker-runner/" + pin.filename()
 	}
 	w := ""
 	if workers > 0 {
 		w = "export TENTMAKER_JOBS=" + strconv.Itoa(workers) + "\n"
 	}
+	fetch := `curl -fsSL --retry 3 -o runner.tgz "` + pin.URL() + `"`
+	if localShare {
+		fetch = `if [ -r "` + shared + `" ]; then cp "` + shared + `" runner.tgz; else ` + fetch + `; fi`
+	}
 	return `set -euo pipefail
 IFS= read -r cfg
 work=$(mktemp -d /tmp/tentmaker-runner.XXXXXX)
 cd "$work"
-curl -fsSL --retry 3 -o runner.tgz "` + pin.URL() + `"
+` + fetch + `
 echo "` + pin.SHA256 + `  runner.tgz" | ` + check + `
 tar xzf runner.tgz && rm runner.tgz
 ` + w + `[ "$(id -u)" != 0 ] || export RUNNER_ALLOW_RUNASROOT=1

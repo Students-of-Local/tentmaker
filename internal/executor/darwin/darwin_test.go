@@ -942,11 +942,67 @@ func TestVMSize(t *testing.T) {
 			t.Errorf("%+v: %d %d", c.l, m, c2)
 		}
 	}
-	if !strings.Contains(runnerScript("linux", 0), "sha256sum -c --quiet -") || strings.Contains(runnerScript("linux", 0), "TENTMAKER_JOBS") {
+	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "sha256sum -c --quiet -") || strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "TENTMAKER_JOBS") {
 		t.Fatal("linux runner script")
 	}
-	if !strings.Contains(runnerScript("linux", 0), "actions-runner-linux-arm64-"+RunnerVersion) {
+	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "actions-runner-linux-arm64-"+RunnerVersion) {
 		t.Fatal("linux asset")
+	}
+}
+
+func TestStartRunnerMountsCachedArchiveReadOnly(t *testing.T) {
+	v := newTenv(t)
+	ctx := context.Background()
+	archive := []byte("fake-runner-tarball-bytes")
+	pin := runnerPin("macos")
+	v.o.Pins = &Pins{TartSHA256: TartSHA256, SoftnetSHA256: SoftnetSHA256, RunnerSHA256OSX: sum(archive)}
+	v.e = New(v.o)
+	v.f.fetchBody[pin.URL()] = archive
+
+	must(t, v.e.Start(ctx, spec("job-cached", "", "macos")))
+	runCmd := strings.Join(v.f.spawn(0).c.Args, " ")
+	wantDir := "--dir=tentmaker-runner:" + filepath.Join(v.o.CacheDir, "dist", "runner") + ":ro"
+	if !strings.Contains(runCmd, wantDir) {
+		t.Fatalf("tart run lacks %q:\n%s", wantDir, runCmd)
+	}
+	script := v.f.spawn(1).c.Args[5]
+	if !strings.Contains(script, "/Volumes/My Shared Files/tentmaker-runner/"+pin.filename()) || !strings.Contains(script, sum(archive)+"  runner.tgz") {
+		t.Fatalf("runner script lacks VirtioFS share or checksum:\n%s", script)
+	}
+	v.f.spawn(1).proc.exit(0)
+	waitState(t, v.e, "job-cached", core.ExecExited)
+
+	// Tampered host archive is deleted and never mounted into the VM.
+	dst := filepath.Join(v.o.CacheDir, "dist", "runner", pin.filename())
+	must(t, os.WriteFile(dst, []byte("tampered"), 0o644))
+	v.f.fetchBody = map[string][]byte{}
+	must(t, v.e.Start(ctx, spec("job-tampered", "", "macos")))
+	if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("tampered runner archive survived: %v", err)
+	}
+	runCmd2 := strings.Join(v.f.spawn(2).c.Args, " ")
+	if strings.Contains(runCmd2, "--dir=tentmaker-runner:") {
+		t.Fatalf("tampered archive was mounted into VM:\n%s", runCmd2)
+	}
+	v.f.spawn(3).proc.exit(0)
+	waitState(t, v.e, "job-tampered", core.ExecExited)
+}
+
+func TestAgentPollBackoff(t *testing.T) {
+	want := []time.Duration{
+		100 * time.Millisecond,
+		200 * time.Millisecond,
+		400 * time.Millisecond,
+		800 * time.Millisecond,
+		time.Second,
+		time.Second,
+	}
+	var step time.Duration
+	for i, w := range want {
+		step = agentPollStep(step)
+		if step != w {
+			t.Fatalf("step %d = %v, want %v", i, step, w)
+		}
 	}
 }
 
