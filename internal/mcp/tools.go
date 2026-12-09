@@ -67,6 +67,19 @@ func (a args) strs(k string) []string {
 
 func ok(err error) (any, error) { return nil, err }
 
+// AuditController is an optional Controller extension serving audit_repo.
+type AuditController interface {
+	AuditRepo(ctx context.Context, repoPath, base string, maxLines int) (any, error)
+}
+
+func auditor(c Controller) (AuditController, error) {
+	ac, ok := c.(AuditController)
+	if !ok {
+		return nil, fmt.Errorf("this tentmaker MCP server can't run audit_repo")
+	}
+	return ac, nil
+}
+
 // SandboxController is a Controller that serves the sandbox tools.
 type SandboxController interface {
 	SandboxCreate(ctx context.Context, os, device string, cpus float64, memory, ttl, copyDir string) (any, error)
@@ -356,6 +369,27 @@ var tools = []tool{
 		Destructive: true, Idempotent: true,
 		run: func(ctx context.Context, c Controller, a args) (any, error) {
 			return c.MigrateWorkflows(ctx, a.str("repo_path"), a.str("platform"), a.flag("write"))
+		},
+	},
+	{
+		Name:  "audit_repo",
+		Title: "Audit CI speed, tests, and PR readiness",
+		Description: "Read-only offline check of a local repository for slow or broken CI workflows (missing concurrency, " +
+			"missing timeout, --user 1000, missing TENTMAKER_JOBS, unpinned images), vacuous or sleep-heavy tests " +
+			"(tautologies, zero assertions, fixed sleeps, silent skips, serial Go tests), and PR-craft issues " +
+			"(oversized diff, code without tests, conflict markers, secret files). Needs no root.",
+		Props: []prop{
+			{Name: "repo_path", Type: "string", Required: true, Description: "Absolute path of a local repository.", Check: nonEmpty},
+			{Name: "base", Type: "string", Description: "Git base ref for PR diff checks (default: origin/main or main)."},
+			{Name: "max_lines", Type: "number", Default: float64(400), Description: "Recommended max added lines per PR (default 400).", Check: between(1, 100000)},
+		},
+		ReadOnly: true, Idempotent: true,
+		run: func(ctx context.Context, c Controller, a args) (any, error) {
+			ac, err := auditor(c)
+			if err != nil {
+				return nil, err
+			}
+			return ac.AuditRepo(ctx, a.str("repo_path"), a.str("base"), int(a.num("max_lines")))
 		},
 	},
 	{
