@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"io"
 	"os"
 	"path"
@@ -16,6 +18,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // GitRunner runs git in dir and returns stdout. Matches cli.Env.Git.
@@ -25,7 +29,7 @@ type GitRunner func(ctx context.Context, dir string, stdin io.Reader, args ...st
 type Options struct {
 	Dir        string
 	Base       string    // git base ref for PR checks; default auto-detects origin/main or main
-	MaxPRLines int       // added non-test+test lines threshold before flagging oversized PR; default 400
+	MaxPRLines int       // added lines threshold before flagging oversized PR; default 400
 	Git        GitRunner // optional; when nil, PR git diff checks are skipped
 }
 
@@ -83,8 +87,27 @@ var skipDirs = map[string]bool{
 	"testdata":     true,
 }
 
+// ValidateGitRef checks that ref is a safe git ref name (never a git option flag).
+func ValidateGitRef(ref string) error {
+	if ref == "" {
+		return nil
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid git ref %q: must not start with '-'", ref)
+	}
+	for _, r := range ref {
+		if r <= 0x20 || r == 0x7f {
+			return fmt.Errorf("invalid git ref %q: must not contain spaces or control characters", ref)
+		}
+	}
+	return nil
+}
+
 // Run audits the repository at opts.Dir.
 func Run(ctx context.Context, opts Options) (Report, error) {
+	if err := ValidateGitRef(opts.Base); err != nil {
+		return Report{}, err
+	}
 	dir := opts.Dir
 	if dir == "" {
 		dir = "."
@@ -109,7 +132,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		rep.Findings = append(rep.Findings, f)
 	}
 
-	// 1. Audit .github/workflows/*.yml / *.yaml.
+	// 1. Audit .github/workflows/*.yml / *.yaml structurally via yaml.Node.
 	auditWorkflows(root, &rep, add)
 
 	// 2. Audit test files for vacuous assertions, fixed sleeps, silent skips, and serial tests.
@@ -117,7 +140,9 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 
 	// 3. Audit PR diff readiness when git is available.
 	if opts.Git != nil {
-		auditPR(ctx, root, abs, opts.Base, maxLines, opts.Git, &rep, add)
+		if err := auditPR(ctx, root, abs, opts.Base, maxLines, opts.Git, &rep, add); err != nil {
+			return Report{}, err
+		}
 	}
 
 	sort.Slice(rep.Findings, func(i, j int) bool {
@@ -186,15 +211,8 @@ func readLimited(root *os.Root, rel string) ([]byte, bool) {
 }
 
 var (
-	reRunsOnHosted   = regexp.MustCompile(`^\s*runs-on:\s*(ubuntu|macos|windows)-latest\b`)
-	reRunsOnTM       = regexp.MustCompile(`tentmaker`)
-	reContainerUser  = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
-	reContainerImg   = regexp.MustCompile(`^\s*image:\s*["']?([^\s"']+)["']?`)
-	reContainerOpt   = regexp.MustCompile(`^\s*options:\s*(.+)$`)
-	reJobHeader      = regexp.MustCompile(`^  ([A-Za-z0-9_-]+):\s*$`)
-	reTimeout        = regexp.MustCompile(`^\s*timeout-minutes:\s*\d+`)
-	rePullRequestEvt = regexp.MustCompile(`(?m)^\s*pull_request(_target)?\s*:|^\s*-\s*pull_request\b|\[[^\]]*\bpull_request\b`)
-	reConcurrency    = regexp.MustCompile(`(?m)^concurrency\s*:`)
+	reRunsOnHosted  = regexp.MustCompile(`^(ubuntu|macos|windows)-latest$`)
+	reContainerUser = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
 )
 
 func auditWorkflows(root *os.Root, rep *Report, add func(Finding)) {
@@ -223,40 +241,102 @@ func auditWorkflows(root *os.Root, rep *Report, add func(Finding)) {
 			continue
 		}
 		rep.Summary.Workflows++
-		auditWorkflowFile(rel, string(data), add)
+		auditWorkflowFile(rel, data, add)
 	}
 }
 
-func auditWorkflowFile(rel, text string, add func(Finding)) {
-	if rePullRequestEvt.MatchString(text) && !reConcurrency.MatchString(text) {
+func yamlMapVal(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func workflowHasPullRequestTrigger(on *yaml.Node) bool {
+	if on == nil {
+		return false
+	}
+	switch on.Kind {
+	case yaml.ScalarNode:
+		return on.Value == "pull_request" || on.Value == "pull_request_target"
+	case yaml.SequenceNode:
+		for _, item := range on.Content {
+			if item.Value == "pull_request" || item.Value == "pull_request_target" {
+				return true
+			}
+		}
+	case yaml.MappingNode:
+		return yamlMapVal(on, "pull_request") != nil || yamlMapVal(on, "pull_request_target") != nil
+	}
+	return false
+}
+
+func runsOnValues(n *yaml.Node) []string {
+	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return []string{strings.TrimSpace(n.Value)}
+	case yaml.SequenceNode:
+		out := make([]string, 0, len(n.Content))
+		for _, item := range n.Content {
+			out = append(out, strings.TrimSpace(item.Value))
+		}
+		return out
+	case yaml.MappingNode:
+		// Support group/labels mapping form.
+		return runsOnValues(yamlMapVal(n, "labels"))
+	}
+	return nil
+}
+
+func auditWorkflowFile(rel string, data []byte, add func(Finding)) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return
+	}
+	onNode := yamlMapVal(root, "on")
+	if workflowHasPullRequestTrigger(onNode) && yamlMapVal(root, "concurrency") == nil {
+		line := 1
+		if onNode != nil && onNode.Line > 0 {
+			line = onNode.Line
+		}
 		add(Finding{
 			Category: "ci",
 			Severity: "medium",
 			Rule:     "ci.missing-concurrency",
 			File:     rel,
-			Line:     1,
+			Line:     line,
 			Message:  "pull_request workflow has no concurrency group to cancel superseded runs",
 			Fix:      "add top-level concurrency with cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
 		})
 	}
 
-	lines := strings.Split(text, "\n")
-	inJobs := false
-	jobName := ""
-	jobLine := 0
-	jobHasTimeout := false
-	jobIsReusable := false
-	jobUsesTM := false
-	jobHasContainer := false
-	jobContainerLine := 0
-	jobOptions := ""
-	jobOptionsLine := 0
-
-	flushJob := func() {
-		if jobName == "" {
-			return
+	jobsNode := yamlMapVal(root, "jobs")
+	if jobsNode == nil || jobsNode.Kind != yaml.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(jobsNode.Content); i += 2 {
+		keyNode := jobsNode.Content[i]
+		jobNode := jobsNode.Content[i+1]
+		jobName := keyNode.Value
+		jobLine := keyNode.Line
+		if jobNode.Kind != yaml.MappingNode {
+			continue
 		}
-		if !jobHasTimeout && !jobIsReusable {
+
+		isReusable := yamlMapVal(jobNode, "uses") != nil
+		if !isReusable && yamlMapVal(jobNode, "timeout-minutes") == nil {
 			add(Finding{
 				Category: "ci",
 				Severity: "medium",
@@ -267,135 +347,103 @@ func auditWorkflowFile(rel, text string, add func(Finding)) {
 				Fix:      "add timeout-minutes (for example 15 or 20) to the job",
 			})
 		}
-		if jobHasContainer {
-			if reContainerUser.MatchString(jobOptions) {
-				line := jobOptionsLine
-				if line == 0 {
-					line = jobContainerLine
-				}
-				add(Finding{
-					Category: "ci",
-					Severity: "high",
-					Rule:     "ci.container-user-1000",
-					File:     rel,
-					Line:     line,
-					Message:  fmt.Sprintf("job %q passes --user 1000 in container.options, which breaks rootless Podman /__w/_actions access", jobName),
-					Fix:      "remove --user 1000 from container.options and drop privileges inside the test step if needed",
-				})
-			}
-			if jobUsesTM && !strings.Contains(jobOptions, "TENTMAKER_JOBS") {
-				add(Finding{
-					Category: "ci",
-					Severity: "medium",
-					Rule:     "ci.missing-tentmaker-jobs",
-					File:     rel,
-					Line:     jobContainerLine,
-					Message:  fmt.Sprintf("container job %q on Tentmaker does not forward TENTMAKER_JOBS", jobName),
-					Fix:      "add --env TENTMAKER_JOBS to container.options so test runners match the slot CPU budget",
-				})
-			}
-			if !strings.Contains(jobOptions, "--init") {
-				add(Finding{
-					Category: "ci",
-					Severity: "low",
-					Rule:     "ci.missing-container-init",
-					File:     rel,
-					Line:     jobContainerLine,
-					Message:  fmt.Sprintf("container job %q omits --init in container.options", jobName),
-					Fix:      "add --init to container.options so zombie child processes are reaped",
-				})
-			}
-		}
-	}
 
-	for i, raw := range lines {
-		lineNo := i + 1
-		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if strings.HasPrefix(raw, "jobs:") {
-			inJobs = true
-			continue
-		}
-		if inJobs && len(raw) > 0 && raw[0] != ' ' && raw[0] != '\t' {
-			flushJob()
-			jobName = ""
-			inJobs = false
-			continue
-		}
-		if !inJobs {
-			continue
-		}
-		if m := reJobHeader.FindStringSubmatch(raw); m != nil {
-			flushJob()
-			jobName = m[1]
-			jobLine = lineNo
-			jobHasTimeout = false
-			jobIsReusable = false
-			jobUsesTM = false
-			jobHasContainer = false
-			jobContainerLine = 0
-			jobOptions = ""
-			jobOptionsLine = 0
-			continue
-		}
-		if jobName == "" {
-			continue
-		}
-		if strings.HasPrefix(raw, "    uses:") {
-			jobIsReusable = true
-		}
-		if reTimeout.MatchString(raw) {
-			jobHasTimeout = true
-		}
-		if strings.HasPrefix(trimmed, "runs-on:") {
-			if reRunsOnTM.MatchString(raw) {
-				jobUsesTM = true
-			} else if reRunsOnHosted.MatchString(raw) {
-				add(Finding{
-					Category: "ci",
-					Severity: "low",
-					Rule:     "ci.hosted-runner",
-					File:     rel,
-					Line:     lineNo,
-					Message:  fmt.Sprintf("job %q runs on a GitHub-hosted runner", jobName),
-					Fix:      "for private repos, run `tentmaker migrate` to move eligible jobs onto your Tentmaker pool",
-				})
+		runsOn := yamlMapVal(jobNode, "runs-on")
+		vals := runsOnValues(runsOn)
+		usesTM := false
+		isHosted := false
+		for _, v := range vals {
+			if strings.Contains(strings.ToLower(v), "tentmaker") {
+				usesTM = true
+			}
+			if reRunsOnHosted.MatchString(v) {
+				isHosted = true
 			}
 		}
-		if strings.HasPrefix(raw, "    container:") {
-			jobHasContainer = true
-			jobContainerLine = lineNo
-			rest := strings.TrimSpace(strings.TrimPrefix(raw, "    container:"))
-			if rest != "" {
-				checkContainerImage(rel, lineNo, jobName, strings.Trim(rest, `"'`), add)
+		if isHosted && !usesTM {
+			line := jobLine
+			if runsOn != nil && runsOn.Line > 0 {
+				line = runsOn.Line
+			}
+			add(Finding{
+				Category: "ci",
+				Severity: "low",
+				Rule:     "ci.hosted-runner",
+				File:     rel,
+				Line:     line,
+				Message:  fmt.Sprintf("job %q runs on a GitHub-hosted runner", jobName),
+				Fix:      "for private repos, run `tentmaker migrate` to move eligible jobs onto your Tentmaker pool",
+			})
+		}
+
+		contNode := yamlMapVal(jobNode, "container")
+		if contNode == nil {
+			continue
+		}
+		contLine := contNode.Line
+		var imgVal, optVal string
+		imgLine, optLine := contLine, contLine
+		switch contNode.Kind {
+		case yaml.ScalarNode:
+			imgVal = strings.TrimSpace(contNode.Value)
+		case yaml.MappingNode:
+			if img := yamlMapVal(contNode, "image"); img != nil {
+				imgVal = strings.TrimSpace(img.Value)
+				if img.Line > 0 {
+					imgLine = img.Line
+				}
+			}
+			if opt := yamlMapVal(contNode, "options"); opt != nil {
+				optVal = opt.Value
+				if opt.Line > 0 {
+					optLine = opt.Line
+				}
 			}
 		}
-		if jobHasContainer {
-			if m := reContainerImg.FindStringSubmatch(raw); m != nil {
-				checkContainerImage(rel, lineNo, jobName, m[1], add)
-			}
-			if m := reContainerOpt.FindStringSubmatch(raw); m != nil {
-				jobOptions = m[1]
-				jobOptionsLine = lineNo
-			}
+		checkContainerImage(rel, imgLine, jobName, imgVal, add)
+		if reContainerUser.MatchString(optVal) {
+			add(Finding{
+				Category: "ci",
+				Severity: "high",
+				Rule:     "ci.container-user-1000",
+				File:     rel,
+				Line:     optLine,
+				Message:  fmt.Sprintf("job %q passes --user 1000 in container.options, which breaks rootless Podman /__w/_actions access", jobName),
+				Fix:      "remove --user 1000 from container.options and drop privileges inside the test step if needed",
+			})
+		}
+		if usesTM && !strings.Contains(optVal, "TENTMAKER_JOBS") {
+			add(Finding{
+				Category: "ci",
+				Severity: "medium",
+				Rule:     "ci.missing-tentmaker-jobs",
+				File:     rel,
+				Line:     contLine,
+				Message:  fmt.Sprintf("container job %q on Tentmaker does not forward TENTMAKER_JOBS", jobName),
+				Fix:      "add --env TENTMAKER_JOBS to container.options so test runners match the slot CPU budget",
+			})
+		}
+		if !strings.Contains(optVal, "--init") {
+			add(Finding{
+				Category: "ci",
+				Severity: "low",
+				Rule:     "ci.missing-container-init",
+				File:     rel,
+				Line:     contLine,
+				Message:  fmt.Sprintf("container job %q omits --init in container.options", jobName),
+				Fix:      "add --init to container.options so zombie child processes are reaped",
+			})
 		}
 	}
-	flushJob()
 }
 
 func checkContainerImage(rel string, line int, job, img string, add func(Finding)) {
-	if img == "" || strings.Contains(img, "${{") {
-		return
-	}
-	// Strip digest if present.
-	if strings.Contains(img, "@sha256:") {
+	if img == "" || strings.Contains(img, "${{") || strings.Contains(img, "@sha256:") {
 		return
 	}
 	colon := strings.LastIndex(img, ":")
 	slash := strings.LastIndex(img, "/")
-	if colon < slash || strings.HasSuffix(img, ":latest") {
+	if colon < 0 || colon < slash || strings.HasSuffix(img, ":latest") {
 		add(Finding{
 			Category: "ci",
 			Severity: "medium",
@@ -409,13 +457,15 @@ func checkContainerImage(rel string, line int, job, img string, add func(Finding
 }
 
 var (
-	reGoTestFunc    = regexp.MustCompile(`^func\s+Test[A-Za-z0-9_]*\s*\(`)
+	reGoTestFunc    = regexp.MustCompile(`^func\s+Test[A-Za-z0-9_]*\s*\([^)]*\*testing\.T`)
 	reGoSleep       = regexp.MustCompile(`time\.Sleep\(\s*([0-9]+)\s*\*\s*time\.(Second|Millisecond)`)
 	rePySleep       = regexp.MustCompile(`\btime\.sleep\(\s*([0-9.]+)\s*\)`)
 	reJSSleep       = regexp.MustCompile(`setTimeout\s*\([^,]+,\s*([0-9]+)\s*\)`)
 	reSkipCall      = regexp.MustCompile(`\b(pytest\.skip|it\.skip|test\.skip|describe\.skip)\s*\(`)
 	reTautology     = regexp.MustCompile(`\b(assert\s+True\b|assert\.True\([^,]+,\s*true\)|expect\(\s*true\s*\)\.toBe\(\s*true\s*\)|assert\.equal\(\s*true\s*,\s*true\s*\))`)
-	reAnyAssertion  = regexp.MustCompile(`(?i)\b(errorf?|fatalf?|fail(now)?|assert|expect|require|should|panic|equal|deepEqual|match|throws|rejects|check)\b`)
+	reGoAssertion   = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)|assert\.[A-Za-z0-9_]+|require\.[A-Za-z0-9_]+|panic\s*\()|\b(check|assert|expect)[A-Za-z0-9_]*\s*\(`)
+	rePyAssertion   = regexp.MustCompile(`\bassert\b|\.assert[A-Za-z0-9_]*\s*\(|pytest\.(raises|fail|warns)\s*\(`)
+	reJSAssertion   = regexp.MustCompile(`\bassert(\.[A-Za-z0-9_]+)?\s*\(|\bexpect\s*\(|\.(toBe|toEqual|toThrow|toContain|toMatch|rejects|resolves)\b|\b(strictEqual|deepStrictEqual|deepEqual|notEqual|throws|rejects|fail)\s*\(`)
 	reGoGlobalTouch = regexp.MustCompile(`\b(t\.Setenv|os\.Setenv|os\.Chdir)\s*\(`)
 )
 
@@ -461,7 +511,7 @@ func auditTests(root *os.Root, rep *Report, add func(Finding)) {
 		if err != nil {
 			return
 		}
-		ents, err := f.ReadDir(512)
+		ents, err := f.ReadDir(-1)
 		f.Close()
 		if err != nil {
 			return
@@ -498,95 +548,46 @@ func auditTests(root *os.Root, rep *Report, add func(Finding)) {
 	walk("", 0)
 }
 
-// stripGoStrings replaces Go double-quoted and raw backtick string literals
-// with spaces while preserving newlines so fixture strings inside Go tests do
-// not trigger false positives and line numbers stay exact.
-func stripGoStrings(src string) string {
-	var b strings.Builder
-	b.Grow(len(src))
-	inRaw, inQuote, inLineComment, inBlockComment := false, false, false, false
-	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if inLineComment {
-			if c == '\n' {
-				inLineComment = false
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
+// stripGoLiteralsAndComments blanks Go string, char/rune, and comment tokens
+// using go/scanner while preserving newlines so line numbers stay exact and
+// rune literals like '`' or fixture strings never trigger false positives.
+func stripGoLiteralsAndComments(src string) string {
+	raw := []byte(src)
+	out := make([]byte, len(raw))
+	copy(out, raw)
+
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(raw))
+	var s scanner.Scanner
+	s.Init(file, raw, func(token.Position, string) {}, scanner.ScanComments)
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.STRING && tok != token.CHAR && tok != token.COMMENT {
+			continue
+		}
+		off := file.Offset(pos)
+		end := off + len(lit)
+		if end > len(out) {
+			end = len(out)
+		}
+		for i := off; i < end; i++ {
+			if out[i] != '\n' {
+				out[i] = ' '
 			}
-			continue
 		}
-		if inBlockComment {
-			if c == '*' && i+1 < len(src) && src[i+1] == '/' {
-				inBlockComment = false
-				b.WriteString("  ")
-				i++
-			} else if c == '\n' {
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if inRaw {
-			if c == '`' {
-				inRaw = false
-				b.WriteByte(' ')
-			} else if c == '\n' {
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if inQuote {
-			if c == '\\' && i+1 < len(src) {
-				b.WriteString("  ")
-				i++
-			} else if c == '"' {
-				inQuote = false
-				b.WriteByte(' ')
-			} else if c == '\n' {
-				inQuote = false
-				b.WriteByte('\n')
-			} else {
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '/' {
-			inLineComment = true
-			b.WriteString("  ")
-			i++
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '*' {
-			inBlockComment = true
-			b.WriteString("  ")
-			i++
-			continue
-		}
-		if c == '`' {
-			inRaw = true
-			b.WriteByte(' ')
-			continue
-		}
-		if c == '"' {
-			inQuote = true
-			b.WriteByte(' ')
-			continue
-		}
-		b.WriteByte(c)
 	}
-	return b.String()
+	return string(out)
 }
 
 func auditTestFile(rel, text string, add func(Finding)) {
 	isGo := strings.HasSuffix(rel, "_test.go")
 	isPy := strings.HasSuffix(rel, ".py")
-	scanText := text
+	scanText := strings.ReplaceAll(text, "\r\n", "\n")
 	if isGo {
-		scanText = stripGoStrings(text)
+		scanText = stripGoLiteralsAndComments(scanText)
 	}
 	lines := strings.Split(scanText, "\n")
 
@@ -599,7 +600,7 @@ func auditTestFile(rel, text string, add func(Finding)) {
 	for i, raw := range lines {
 		lineNo := i + 1
 		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
 		if isGo && reGoTestFunc.MatchString(raw) {
@@ -610,8 +611,18 @@ func auditTestFile(rel, text string, add func(Finding)) {
 			testFuncs++
 		}
 
-		if reAnyAssertion.MatchString(raw) {
-			hasAssertion = true
+		if isGo {
+			if reGoAssertion.MatchString(raw) {
+				hasAssertion = true
+			}
+		} else if isPy {
+			if rePyAssertion.MatchString(raw) {
+				hasAssertion = true
+			}
+		} else {
+			if reJSAssertion.MatchString(raw) {
+				hasAssertion = true
+			}
 		}
 
 		if reTautology.MatchString(raw) {
@@ -709,32 +720,49 @@ func auditTestFile(rel, text string, add func(Finding)) {
 	}
 }
 
-func auditPR(ctx context.Context, root *os.Root, dir, base string, maxLines int, git GitRunner, rep *Report, add func(Finding)) {
-	if base == "" {
+var reHexOID = regexp.MustCompile(`^[0-9a-fA-F]{40,64}$`)
+
+func auditPR(ctx context.Context, root *os.Root, dir, base string, maxLines int, git GitRunner, rep *Report, add func(Finding)) error {
+	explicitBase := base != ""
+	var baseOID string
+	if explicitBase {
+		out, err := git(ctx, dir, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}")
+		oid := strings.TrimSpace(out)
+		if err != nil || !reHexOID.MatchString(oid) {
+			return fmt.Errorf("could not resolve base ref %q to a commit", base)
+		}
+		baseOID = oid
+	} else {
 		for _, cand := range []string{"origin/main", "main", "origin/master", "master"} {
-			if _, err := git(ctx, dir, nil, "rev-parse", "--verify", "--quiet", cand); err == nil {
+			out, err := git(ctx, dir, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", cand+"^{commit}")
+			oid := strings.TrimSpace(out)
+			if err == nil && reHexOID.MatchString(oid) {
 				base = cand
+				baseOID = oid
 				break
 			}
 		}
 	}
-	if base == "" {
-		return
+	if baseOID == "" {
+		return nil
+	}
+
+	// Compare branch + working tree changes against the real merge-base OID.
+	diffOID := baseOID
+	if mb, err := git(ctx, dir, nil, "merge-base", baseOID, "HEAD"); err == nil {
+		if trimmed := strings.TrimSpace(mb); reHexOID.MatchString(trimmed) {
+			diffOID = trimmed
+		}
+	}
+	out, err := git(ctx, dir, nil, "diff", "--numstat", diffOID, "--")
+	if err != nil {
+		if explicitBase {
+			return fmt.Errorf("git diff against %q failed: %w", base, err)
+		}
+		return nil
 	}
 	rep.Base = base
 
-	// Compare branch + working tree changes against the real merge-base so
-	// unrelated commits that landed on base are never blamed on this PR.
-	diffRef := base
-	if mb, err := git(ctx, dir, nil, "merge-base", base, "HEAD"); err == nil {
-		if trimmed := strings.TrimSpace(mb); trimmed != "" {
-			diffRef = trimmed
-		}
-	}
-	out, err := git(ctx, dir, nil, "diff", "--numstat", diffRef)
-	if err != nil {
-		return
-	}
 	seen := map[string]bool{}
 	var changed []string
 	addedLines := 0
@@ -803,6 +831,12 @@ func auditPR(ctx context.Context, root *os.Root, dir, base string, maxLines int,
 	}
 
 	for _, rel := range changed {
+		// Only inspect files that still exist in the tree (a cleanup PR deleting
+		// a leaked .env should not be blocked).
+		st, err := root.Lstat(filepath.FromSlash(rel))
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
 		if isSecretPath(rel) {
 			add(Finding{
 				Category: "pr",
@@ -830,6 +864,7 @@ func auditPR(ctx context.Context, root *os.Root, dir, base string, maxLines int,
 			})
 		}
 	}
+	return nil
 }
 
 func isSecretPath(rel string) bool {

@@ -67,6 +67,22 @@ func (a args) strs(k string) []string {
 
 func ok(err error) (any, error) { return nil, err }
 
+func optGitRef(v any) error {
+	s := v.(string)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "-") {
+		return fmt.Errorf("%q is not a git ref (must not start with '-')", s)
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return fmt.Errorf("%q is not a git ref (must not contain spaces or control characters)", s)
+		}
+	}
+	return nil
+}
+
 // AuditController is an optional Controller extension serving audit_repo.
 type AuditController interface {
 	AuditRepo(ctx context.Context, repoPath, base string, maxLines int) (any, error)
@@ -380,7 +396,7 @@ var tools = []tool{
 			"(oversized diff, code without tests, conflict markers, secret files). Needs no root.",
 		Props: []prop{
 			{Name: "repo_path", Type: "string", Required: true, Description: "Absolute path of a local repository.", Check: nonEmpty},
-			{Name: "base", Type: "string", Description: "Git base ref for PR diff checks (default: origin/main or main)."},
+			{Name: "base", Type: "string", Description: "Git base ref for PR diff checks (default: origin/main or main).", Check: optGitRef},
 			{Name: "max_lines", Type: "number", Default: float64(400), Description: "Recommended max added lines per PR (default 400).", Check: between(1, 100000)},
 		},
 		ReadOnly: true, Idempotent: true,

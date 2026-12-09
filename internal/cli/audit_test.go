@@ -80,4 +80,8 @@ func TestMCPAuditRepoTool(t *testing.T) {
 	if !strings.Contains(raw, "test.tautology") {
 		t.Fatalf("expected test.tautology in MCP audit_repo response, got %s", raw)
 	}
+	// Reject option-like git base refs at the MCP validation boundary.
+	if _, ok := call("audit_repo", map[string]any{"repo_path": dir, "base": "--output=/tmp/pwn"}); ok {
+		t.Fatal("expected MCP audit_repo to reject base starting with '-'")
+	}
 }
