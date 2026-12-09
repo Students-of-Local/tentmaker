@@ -74,7 +74,7 @@ case ${args[i]:-} in
     done
     if [[ -n ${TENTMAKER_CONTAINER_CACHE_URL:-} ]]; then
       base=${TENTMAKER_CONTAINER_CACHE_URL%/}
-      for bv in TURBO_API TENTMAKER_BAZEL_CACHE; do
+      for bv in TURBO_API TENTMAKER_BAZEL_CACHE TENTMAKER_GRADLE_CACHE; do
         [[ ${!bv:-} == http://127.0.0.1:* ]] || continue
         has=0
         for a in "${args[@]:i+1}"; do
@@ -84,10 +84,26 @@ case ${args[i]:-} in
           fi
         done
         if [[ $has -eq 0 ]]; then
-          export "${bv}=${base}"
+          if [[ $bv == TENTMAKER_GRADLE_CACHE ]]; then
+            export "${bv}=${base}/cache/"
+          else
+            export "${bv}=${base}"
+          fi
           extra+=(-e "$bv")
         fi
       done
+      if [[ ${args[i]} != exec && -n ${TENTMAKER_CONTAINER_GRADLE_INIT:-} && -r ${TENTMAKER_CONTAINER_GRADLE_INIT} ]]; then
+        has_g=0
+        for a in "${args[@]:i+1}"; do
+          if [[ $a == *"/root/.gradle/init.d/tentmaker-build-cache.gradle"* ]]; then
+            has_g=1
+            break
+          fi
+        done
+        if [[ $has_g -eq 0 ]]; then
+          extra+=(-v "${TENTMAKER_CONTAINER_GRADLE_INIT}:/root/.gradle/init.d/tentmaker-build-cache.gradle:ro")
+        fi
+      fi
     fi
     pids=(--pids-limit 4096)
     [[ ${args[i]} == exec ]] && pids=()

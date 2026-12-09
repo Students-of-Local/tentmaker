@@ -744,6 +744,18 @@ func (e *Executor) prepareJob(dir, kind string, spec core.ExecSpec, uid, gid int
 			if err := writeBuildCacheFiles(filepath.Join(dir, "home"), base); err != nil {
 				return fmt.Errorf("the build cache files: %w", err)
 			}
+			if cacheSrc := e.cacheSource(spec.Name); cacheSrc != "" {
+				if err := writeCacheGradleInit(cacheSrc, base, uid, gid, e.h.Lchown); err != nil {
+					e.log.Warn("repo cache gradle init script", "name", spec.Name, "error", err)
+				}
+			}
+			if containerCache != "" {
+				if gp, err := writeContainerGradleInit(dir, containerCache); err != nil {
+					return fmt.Errorf("the container gradle cache init: %w", err)
+				} else {
+					env.WriteString("TENTMAKER_CONTAINER_GRADLE_INIT=" + gp + "\n")
+				}
+			}
 		}
 		if err := os.WriteFile(filepath.Join(dir, "runner", ".env"), []byte(env.String()), 0o600); err != nil {
 			return err

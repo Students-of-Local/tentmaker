@@ -322,11 +322,16 @@ func trunc(s string, n int) string {
 func Default(totalMemory int64, cpus int) Config {
 	q := clampSize(Size(totalMemory/4), 2*GiB, 8*GiB)
 	h := clampSize(Size(totalMemory/2), q, 32*GiB)
+	everydayMem := roundGiB(q)
+	jobMem := 2 * GiB
+	if everydayMem >= 8*GiB {
+		jobMem = 4 * GiB
+	}
 	everydayCPU := maxf(1, float64(cpus)/4)
 	boostCPU := maxf(everydayCPU, float64(cpus)/2)
 	return Config{
 		Budget: Budget{
-			Everyday:   Profile{Memory: roundGiB(q), CPUs: everydayCPU},
+			Everyday:   Profile{Memory: everydayMem, CPUs: everydayCPU},
 			Boost:      Profile{Memory: roundGiB(h), CPUs: boostCPU},
 			IdleAfter:  Duration(10 * time.Minute),
 			OnBattery:  "everyday",
@@ -334,7 +339,7 @@ func Default(totalMemory int64, cpus int) Config {
 			StopBelow:  15,
 		},
 		Job: Job{
-			Memory:      2 * GiB,
+			Memory:      jobMem,
 			CPUs:        2,
 			MaxDuration: Duration(3 * time.Hour),
 			IdleTTL:     Duration(90 * time.Second),
@@ -350,7 +355,7 @@ func Default(totalMemory int64, cpus int) Config {
 		Mesh:      Mesh{Enabled: true, Pool: "default", Port: 7433, Wake: true},
 		Update:    Update{Channel: "stable", Auto: true},
 		Sandbox:   Sandbox{Users: []string{}, MaxTTL: Duration(4 * time.Hour)},
-		CacheMax:  10 * GiB,
+		CacheMax:  20 * GiB,
 	}
 }
 
