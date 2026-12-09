@@ -333,6 +333,7 @@ func init() {
 		"uninstall":    {"tentmaker uninstall [--purge] [--yes] [--json]", (*app).cmdUninstall},
 		"sandbox":      {usageSandbox, (*app).cmdSandbox},
 		"mcp":          {"tentmaker mcp [--root DIR]\n\nStdio MCP server for agents. Register it with: claude mcp add tentmaker -- tentmaker mcp\n\n--root is the one folder sandbox_cp may copy files out of a sandbox into (default: the current folder when the server starts).", (*app).cmdMCP},
+		"skills":       {usageSkills, (*app).cmdSkills},
 		"version":      {"tentmaker version [--json]", (*app).cmdVersion},
 		"daemon":       {"tentmaker daemon\n\nRun by the service. Not for people.", (*app).cmdDaemon},
 		"check-run":    {"tentmaker check-run --out DIR\n\nRuns inside a sandbox: CheckBundle JSON on stdin. Not for people.", (*app).cmdCheckRun},
@@ -378,6 +379,7 @@ Usage:
   tentmaker sandbox create|exec|cp|ls|rm
                                   throwaway sandboxes for agents
   tentmaker mcp                   MCP server for agents
+  tentmaker skills list|install   list or install bundled agent skills offline
   tentmaker version
 
 Every command takes --json (one JSON object on stdout) and --help.

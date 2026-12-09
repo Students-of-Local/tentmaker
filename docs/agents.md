@@ -12,17 +12,17 @@ and follow it to set up Tentmaker on this machine for my repo OWNER/NAME.
 Ask me before you touch a public repo or give any device a forge token.
 ```
 
-To keep the skill around, save it where your agent loads skills. For Claude Code:
+To keep all four Tentmaker skills around offline (Claude Code, Gemini/Antigravity, Codex, or Cursor), install them straight from the binary:
 
 ```sh
-mkdir -p ~/.claude/skills/tentmaker
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/skills/tentmaker/SKILL.md \
-  -o ~/.claude/skills/tentmaker/SKILL.md
+tentmaker skills install --agent claude   # or gemini, codex, cursor, all
 ```
 
-Two companion skills live in the same `skills/` folder:
+Four bundled skills live in `skills/` and ship inside the binary:
+- [skills/tentmaker/SKILL.md](../skills/tentmaker/SKILL.md): set up, verify, and operate a Tentmaker pool.
 - [skills/tentmaker-ci/SKILL.md](../skills/tentmaker-ci/SKILL.md): speed up CI workflows, caching, parallelism, and pool budgets on Tentmaker.
 - [skills/cut-bs-tests/SKILL.md](../skills/cut-bs-tests/SKILL.md): cut BS, flaky, or redundant tests and enforce actual-truth testing with forced-red proof.
+- [skills/great-prs/SKILL.md](../skills/great-prs/SKILL.md): prepare small, well-tested PRs with forced-red proof, `tentmaker audit`, and the post-push CI loop.
 
 The skill tells the agent to stop and ask you before it spends money, serves a public repo, puts a forge token on a device, writes to your workflow files, or purges a device. It never handles a token itself: for Forgejo, Gitea, Codeberg or GitLab it tells you which token to make and hands you the command that reads it from stdin.
 
