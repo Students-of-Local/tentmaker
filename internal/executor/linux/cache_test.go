@@ -65,7 +65,10 @@ func TestRepoCacheIsConfinedToItsJob(t *testing.T) {
 			t.Fatalf("%s binds %q, want only %s:%s", name, binds, own, mount)
 		}
 		env := unitEnv(c)
-		for _, k := range []string{"GOCACHE", "GOMODCACHE", "npm_config_cache", "PIP_CACHE_DIR", "CARGO_HOME", "XDG_CACHE_HOME"} {
+		for _, k := range []string{
+			"GOCACHE", "GOMODCACHE", "npm_config_cache", "PIP_CACHE_DIR", "CARGO_HOME", "XDG_CACHE_HOME",
+			"GRADLE_USER_HOME", "ANDROID_USER_HOME", "PUB_CACHE", "UV_CACHE_DIR", "PNPM_STORE_DIR", "BUN_INSTALL_CACHE_DIR",
+		} {
 			if !strings.HasPrefix(env[k], mount+"/") {
 				t.Errorf("%s: %s=%q is not under the job's cache mount %s", name, k, env[k], mount)
 			}

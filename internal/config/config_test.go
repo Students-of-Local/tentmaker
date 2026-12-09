@@ -43,6 +43,18 @@ func TestDefaultValidates(t *testing.T) {
 			t.Errorf("Default(%d GiB) invalid: %v", mem/int64(GiB), err)
 		}
 	}
+	if got := Default(8*int64(GiB), 4).Job.Memory; got != 2*GiB {
+		t.Errorf("Default(8 GiB).Job.Memory = %v, want 2GiB", got)
+	}
+	if got := Default(16*int64(GiB), 8).Job.Memory; got != 2*GiB {
+		t.Errorf("Default(16 GiB).Job.Memory = %v, want 2GiB", got)
+	}
+	if got := Default(32*int64(GiB), 16).Job.Memory; got != 4*GiB {
+		t.Errorf("Default(32 GiB).Job.Memory = %v, want 4GiB", got)
+	}
+	if got := Default(64*int64(GiB), 16).CacheMax; got != 20*GiB {
+		t.Errorf("Default(64 GiB).CacheMax = %v, want 20GiB", got)
+	}
 }
 
 func TestChecksOnlyForges(t *testing.T) {

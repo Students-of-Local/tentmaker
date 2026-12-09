@@ -23,9 +23,11 @@ const buildCacheToken = "tentmaker-no-secret"
 // --remote_cache=${TENTMAKER_BAZEL_CACHE}, which is empty, so no remote
 // cache, on a runner that is not a Tentmaker device.
 func buildCacheEnv(base string) []string {
+	b := strings.TrimSuffix(base, "/")
 	return []string{
-		"TENTMAKER_BAZEL_CACHE=" + strings.TrimSuffix(base, "/"),
-		"TURBO_API=" + strings.TrimSuffix(base, "/"),
+		"TENTMAKER_BAZEL_CACHE=" + b,
+		"TENTMAKER_GRADLE_CACHE=" + b + "/cache/",
+		"TURBO_API=" + b,
 		"TURBO_TEAM=tentmaker",
 		"TURBO_TOKEN=" + buildCacheToken,
 	}
@@ -69,4 +71,39 @@ func writeBuildCacheFiles(home, base string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(initd, "tentmaker-build-cache.gradle"), []byte(gradleInit(base)), 0o600)
+}
+
+// writeContainerGradleInit writes a read-only Gradle init script inside the
+// job directory (outside GRADLE_USER_HOME) pointing at the container bridge
+// URL, so dockerShim can bind-mount it into job containers.
+func writeContainerGradleInit(jobDir, containerBase string) (string, error) {
+	p := filepath.Join(jobDir, "gradle-container.init.gradle")
+	if err := os.WriteFile(p, []byte(gradleInit(containerBase)), 0o444); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// writeCacheGradleInit installs the Gradle init script into a job-writable
+// repo cache's gradle/init.d using os.OpenRoot so a symlink inside the repo
+// cache can never redirect root's write outside cacheSrc.
+func writeCacheGradleInit(cacheSrc, base string, uid, gid int, chown func(string, int, int) error) error {
+	root, err := os.OpenRoot(cacheSrc)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Join("gradle", "init.d"), 0o700); err != nil {
+		return err
+	}
+	rel := filepath.Join("gradle", "init.d", "tentmaker-build-cache.gradle")
+	if err := root.WriteFile(rel, []byte(gradleInit(base)), 0o600); err != nil {
+		return err
+	}
+	for _, p := range []string{"gradle", filepath.Join("gradle", "init.d"), rel} {
+		if err := chown(filepath.Join(cacheSrc, p), uid, gid); err != nil {
+			return err
+		}
+	}
+	return nil
 }

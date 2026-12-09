@@ -342,5 +342,11 @@ func (e *Executor) cacheEnv() []string {
 		"PIP_CACHE_DIR=" + filepath.Join(m, "pip"),
 		"CARGO_HOME=" + filepath.Join(m, "cargo"),
 		"XDG_CACHE_HOME=" + filepath.Join(m, "xdg"),
+		"GRADLE_USER_HOME=" + filepath.Join(m, "gradle"),
+		"ANDROID_USER_HOME=" + filepath.Join(m, "android"),
+		"PUB_CACHE=" + filepath.Join(m, "pub"),
+		"UV_CACHE_DIR=" + filepath.Join(m, "uv"),
+		"PNPM_STORE_DIR=" + filepath.Join(m, "pnpm"),
+		"BUN_INSTALL_CACHE_DIR=" + filepath.Join(m, "bun"),
 	}
 }
