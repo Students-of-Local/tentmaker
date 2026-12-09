@@ -1004,3 +1004,30 @@ func TestJoinNeverEchoesACodeArgument(t *testing.T) {
 		}
 	}
 }
+
+// Read-only commands (status, pool, runs, flaky) talk to the running daemon's
+// control socket even when config.toml cannot be read by a non-root user.
+func TestReadCommandsWorkWithoutReadableConfig(t *testing.T) {
+	f := newFixture(t)
+	f.serveControl()
+	// Point ConfigPath at a missing path so mustConfig() fails (mirrors a
+	// 0700 /etc/tentmaker dir for a non-root caller).
+	f.env.ConfigPath = filepath.Join(t.TempDir(), "missing", "config.toml")
+	for _, args := range [][]string{
+		{"status", "--json"},
+		{"pool", "--json"},
+		{"runs", "--json"},
+		{"flaky", "--json"},
+	} {
+		if c := f.run("", args...); c != ExitOK {
+			t.Fatalf("%v with running daemon and unreadable config: exit %d: %s %s", args, c, f.stdout, f.stderr)
+		}
+	}
+
+	// When the daemon is stopped, the missing config error is still returned.
+	f2 := newFixture(t)
+	f2.env.ConfigPath = filepath.Join(t.TempDir(), "missing", "config.toml")
+	if c := f2.run("", "pool", "--json"); c != ExitNotSetUp {
+		t.Fatalf("pool with stopped daemon and missing config: exit %d, want %d", c, ExitNotSetUp)
+	}
+}

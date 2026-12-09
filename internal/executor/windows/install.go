@@ -28,7 +28,7 @@ const (
 func (e *Executor) Preflight(ctx context.Context) []core.Problem {
 	var p []core.Problem
 	add := func(check, what, fix string) { p = append(p, core.Problem{Check: check, What: what, Fix: fix}) }
-	install := "run `tentmaker install` as an administrator"
+	install := "run `tentmaker setup` as an administrator"
 	if _, ok := e.pin(); !ok {
 		add("windows-arch", "no actions/runner build for "+e.arch, "use an x64 or arm64 Windows machine")
 		return p

@@ -64,7 +64,6 @@ func TestUpdateWaitsForRunningJobs(t *testing.T) {
 
 // Jobs that don't finish in time leave everything as it was.
 func TestUpdateRefusesWhileJobsRun(t *testing.T) {
-	t.Parallel()
 	defer func(d time.Duration) { UpdateDrainWait = d }(UpdateDrainWait)
 	UpdateDrainWait = 200 * time.Millisecond
 	f := updateFixture(t, 2)

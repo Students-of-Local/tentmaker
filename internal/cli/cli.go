@@ -672,6 +672,18 @@ func (a *app) controlClient(cfg config.Config) *control.Client {
 	return &c
 }
 
+// readClient returns a control client for read-only endpoints that work
+// without root or a readable config.toml when the daemon is running. When
+// config.toml is unreadable (e.g. a 0700 /etc/tentmaker dir), cfgErr is
+// returned only if the daemon itself cannot be reached.
+func (a *app) readClient() (*control.Client, config.Config, error) {
+	cfg, err := a.mustConfig()
+	if err == nil {
+		return a.controlClient(cfg), cfg, nil
+	}
+	return a.controlClient(config.Config{}), config.Config{}, err
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

@@ -58,16 +58,15 @@ func (a *app) testsData(ctx context.Context, id string, failedOnly bool) (runs.T
 	if !runs.ValidID(id) {
 		return runs.TestsAnswer{}, usage("tentmaker runs lists job ids, like tm-laptop-1a2b3c", "%q is not a job id", id)
 	}
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return runs.TestsAnswer{}, err
-	}
-	t, err := a.controlClient(cfg).Tests(ctx, id)
+	cl, cfg, cfgErr := a.readClient()
+	t, err := cl.Tests(ctx, id)
 	var ce *control.Error
 	switch {
 	case err == nil:
 	case errors.As(err, &ce) && ce.Status == 404:
 		return t, fail("tentmaker runs lists the jobs the pool kept", "no device has job %s", id)
+	case cfgErr != nil:
+		return runs.TestsAnswer{}, cfgErr
 	case errors.Is(err, control.ErrNotRunning):
 		st := a.localRuns(cfg)
 		rec, ok := st.Get(id)
@@ -215,14 +214,13 @@ func (a *app) flakyData(ctx context.Context, repo, since string) (control.FlakyA
 	if !ok {
 		return control.FlakyAnswer{}, usage("use a window like 24h, 7d or 30d", "--since %q is not a window", since)
 	}
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return control.FlakyAnswer{}, err
-	}
+	cl, cfg, cfgErr := a.readClient()
 	q := runs.Query{Repo: repo, Since: a.env.Now().Add(-d), Limit: runs.MaxLimit}
-	v, err := a.controlClient(cfg).Flaky(ctx, q)
+	v, err := cl.Flaky(ctx, q)
 	switch {
 	case err == nil:
+	case cfgErr != nil:
+		return control.FlakyAnswer{}, cfgErr
 	case errors.Is(err, control.ErrNotRunning):
 		st := a.localRuns(cfg)
 		v = control.FlakyAnswer{Since: q.Since, Tests: runs.Flaky(st.List(q)),
@@ -270,11 +268,8 @@ func (a *app) whyData(ctx context.Context, req control.WhyRequest) (runs.WhyAnsw
 	if err := req.Check(); err != nil {
 		return runs.WhyAnswer{}, usage("usage: "+firstLine(usageWhy), "%v", err)
 	}
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return runs.WhyAnswer{}, err
-	}
-	v, err := a.controlClient(cfg).Why(ctx, req)
+	cl, cfg, cfgErr := a.readClient()
+	v, err := cl.Why(ctx, req)
 	var ce *control.Error
 	switch {
 	case err == nil:
@@ -283,6 +278,8 @@ func (a *app) whyData(ctx context.Context, req control.WhyRequest) (runs.WhyAnsw
 		return v, nil
 	case errors.As(err, &ce) && ce.Status == 404:
 		return v, fail("tentmaker runs --failed lists the failed jobs the pool kept", "%s", ce.Message)
+	case cfgErr != nil:
+		return runs.WhyAnswer{}, cfgErr
 	case errors.Is(err, control.ErrNotRunning):
 		return a.localWhy(cfg, req)
 	default:
