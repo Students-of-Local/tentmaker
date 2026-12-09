@@ -143,7 +143,11 @@ Store one later: `sudo tentmaker connect forgejo|gitlab --url URL --token-stdin`
   Purge removes everything else; delete nothing else by hand. Workflows
   migrated to the pool wait for a runner until `runs-on` goes back to hosted.
 
-## MCP
-`claude mcp add tentmaker -- tentmaker mcp`. Read tools (status, pool, doctor)
-work as any user; tools that change the device fail unless the server runs as
-root, so use the CLI with sudo for those.
+## MCP and companion skills
+`claude mcp add tentmaker -- tentmaker mcp`. Read tools (status, pool, doctor,
+audit_repo) work as any user; tools that change the device fail unless the
+server runs as root, so use the CLI with sudo for those.
+
+Install all four bundled skills (`tentmaker`, `tentmaker-ci`, `cut-bs-tests`,
+`great-prs`) offline from the binary with
+`tentmaker skills install --agent claude` (or `gemini`, `codex`, `cursor`, `all`).

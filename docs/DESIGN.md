@@ -79,6 +79,7 @@ internal/httpsafe/        redirect policy that keeps credential headers on their
 internal/binsafe/         checks that only root (SYSTEM and Administrators) can change a binary
 internal/mcp/             stdio MCP server for agents
 internal/cli/             commands
+skills/                   embedded agent skills (tentmaker, tentmaker-ci, cut-bs-tests, great-prs)
 scripts/install.sh        Linux and macOS installer
 scripts/install.ps1       Windows installer
 ```
