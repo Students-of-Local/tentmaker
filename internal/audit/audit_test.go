@@ -247,6 +247,9 @@ class CalcTest(unittest.TestCase):
 def test_raises():
     with pytest.raises(ValueError):
         int("nope")
+
+def test_membership():
+    assert True in [True, False]
 `)
 	rep, err := Run(context.Background(), Options{Dir: dir})
 	if err != nil {
@@ -263,6 +266,7 @@ func TestAuditPRChecksDiffSizeSecretsConflictsAndTests(t *testing.T) {
 	writeFile(t, dir, "app.go", "package main\n<<<<<<< HEAD\n=======\n>>>>>>> main\n")
 	writeFile(t, dir, ".env.local", "SECRET=1\n")
 
+	var diffArgs []string
 	fakeGit := func(_ context.Context, _ string, _ io.Reader, args ...string) (string, error) {
 		switch args[0] {
 		case "rev-parse":
@@ -270,6 +274,7 @@ func TestAuditPRChecksDiffSizeSecretsConflictsAndTests(t *testing.T) {
 		case "merge-base":
 			return fakeOID + "\n", nil
 		case "diff":
+			diffArgs = append([]string(nil), args...)
 			return "450\t0\tapp.go\n", nil
 		case "ls-files":
 			return ".env.local\n", nil
@@ -280,6 +285,15 @@ func TestAuditPRChecksDiffSizeSecretsConflictsAndTests(t *testing.T) {
 	rep, err := Run(context.Background(), Options{Dir: dir, Base: "origin/main", Git: fakeGit})
 	if err != nil {
 		t.Fatal(err)
+	}
+	hasNoRenames := false
+	for _, a := range diffArgs {
+		if a == "--no-renames" {
+			hasNoRenames = true
+		}
+	}
+	if !hasNoRenames {
+		t.Fatalf("expected --no-renames in git diff args, got %v", diffArgs)
 	}
 	if rep.Ready {
 		t.Fatalf("expected Ready=false with secret file and conflict markers, got %+v", rep)

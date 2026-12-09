@@ -462,7 +462,7 @@ var (
 	rePySleep       = regexp.MustCompile(`\btime\.sleep\(\s*([0-9.]+)\s*\)`)
 	reJSSleep       = regexp.MustCompile(`setTimeout\s*\([^,]+,\s*([0-9]+)\s*\)`)
 	reSkipCall      = regexp.MustCompile(`\b(pytest\.skip|it\.skip|test\.skip|describe\.skip)\s*\(`)
-	reTautology     = regexp.MustCompile(`\b(assert\s+True\b|assert\.True\([^,]+,\s*true\)|expect\(\s*true\s*\)\.toBe\(\s*true\s*\)|assert\.equal\(\s*true\s*,\s*true\s*\))`)
+	reTautology     = regexp.MustCompile(`(\bassert\s+True\s*(#|$)|\bassert\.True\([^,]+,\s*true\)|\bexpect\(\s*true\s*\)\.toBe\(\s*true\s*\)|\bassert\.equal\(\s*true\s*,\s*true\s*\))`)
 	reGoAssertion   = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)|assert\.[A-Za-z0-9_]+|require\.[A-Za-z0-9_]+|panic\s*\()|\b(check|assert|expect)[A-Za-z0-9_]*\s*\(`)
 	rePyAssertion   = regexp.MustCompile(`\bassert\b|\.assert[A-Za-z0-9_]*\s*\(|pytest\.(raises|fail|warns)\s*\(`)
 	reJSAssertion   = regexp.MustCompile(`\bassert(\.[A-Za-z0-9_]+)?\s*\(|\bexpect\s*\(|\.(toBe|toEqual|toThrow|toContain|toMatch|rejects|resolves)\b|\b(strictEqual|deepStrictEqual|deepEqual|notEqual|throws|rejects|fail)\s*\(`)
@@ -754,7 +754,7 @@ func auditPR(ctx context.Context, root *os.Root, dir, base string, maxLines int,
 			diffOID = trimmed
 		}
 	}
-	out, err := git(ctx, dir, nil, "diff", "--numstat", diffOID, "--")
+	out, err := git(ctx, dir, nil, "diff", "--no-renames", "--numstat", diffOID, "--")
 	if err != nil {
 		if explicitBase {
 			return fmt.Errorf("git diff against %q failed: %w", base, err)
