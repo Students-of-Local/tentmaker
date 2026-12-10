@@ -297,6 +297,35 @@ check_shell() {
 	rc=0
 	out=$(TENTMAKER_DOWNLOAD_BASE="$good" "$s" -s -- --prefix "$prefix" --no-setup <"$installer" 2>&1) || rc=$?
 	if [ $rc = 0 ] && [ "$(installed)" = "tentmaker 9.9.9" ]; then ok "$s: piped install"; else bad "$s: piped rc=$rc: $out"; fi
+	if [ -L "$prefix/tm" ] && [ "$("$prefix/tm" version 2>/dev/null)" = "tentmaker 9.9.9" ] &&
+		[ -L "$prefix/tentm" ] && [ "$("$prefix/tentm" version 2>/dev/null)" = "tentmaker 9.9.9" ]; then
+		ok "$s: links tm and tentm short aliases"
+	else
+		bad "$s: short aliases missing or broken in $prefix"
+	fi
+
+	# Never shadow an existing non-tentmaker command on PATH.
+	conflict="$work/conflict-$s"
+	mkdir -p "$conflict"
+	printf '#!/bin/sh\necho other-tm\n' >"$conflict/tm"
+	chmod 0755 "$conflict/tm"
+	n=$((n + 1))
+	prefix="$work/p$n/bin"
+	rc=0
+	out=$(PATH="$conflict:$PATH" TENTMAKER_DOWNLOAD_BASE="$good" "$s" "$installer" --prefix "$prefix" --no-setup </dev/null 2>&1) || rc=$?
+	if [ $rc = 0 ] && [ ! -e "$prefix/tm" ] && [ -L "$prefix/tentm" ]; then
+		ok "$s: skips tm when another tm is on PATH"
+	else
+		bad "$s: conflict check failed rc=$rc: $out"
+	fi
+
+	# --no-aliases skips both.
+	run "$s" "$good" --no-setup --no-aliases
+	if [ $rc = 0 ] && [ ! -e "$prefix/tm" ] && [ ! -e "$prefix/tentm" ]; then
+		ok "$s: --no-aliases skips tm and tentm"
+	else
+		bad "$s: --no-aliases created aliases in $prefix"
+	fi
 }
 
 shells=""
