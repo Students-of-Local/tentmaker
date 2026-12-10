@@ -17,6 +17,7 @@ import (
 	"github.com/baney75/tentmaker/internal/forge/github"
 	"github.com/baney75/tentmaker/internal/mcp"
 	"github.com/baney75/tentmaker/internal/mesh"
+	"github.com/baney75/tentmaker/internal/mobile"
 	"github.com/baney75/tentmaker/internal/runs"
 	"github.com/baney75/tentmaker/internal/sandbox"
 )
@@ -561,5 +562,40 @@ func (c controller) SandboxList(ctx context.Context) (any, error) {
 
 func (c controller) SandboxRemove(ctx context.Context, id string) (any, error) {
 	v, err := c.a.sandboxRemove(ctx, []string{id})
+	return v, mcpErr(err)
+}
+
+func (c controller) ToolchainStatus(_ context.Context) (any, error) {
+	toolsDir, _ := c.a.toolsDir()
+	return mobile.Status(toolsDir), nil
+}
+
+func (c controller) SigningList(_ context.Context) (any, error) {
+	ps, err := c.a.signingStore().List()
+	return ps, mcpErr(err)
+}
+
+func (c controller) BuildMobile(ctx context.Context, target, path, outDir, signProfile, deviceFamily, scheme, flavor, device string, dryRun bool) (any, error) {
+	if signProfile != "" {
+		if err := c.mutating(); err != nil {
+			return nil, err
+		}
+	}
+	var err error
+	if path, err = underRoot(c.a.mcpRoot, path); err != nil {
+		return nil, err
+	}
+	if !dryRun {
+		if sandbox.HasGitPart(outDir) {
+			return nil, fmt.Errorf("out directory %q must not point inside .git", outDir)
+		}
+		if outDir, err = underRoot(c.a.mcpRoot, outDir); err != nil {
+			return nil, err
+		}
+	}
+	v, err := c.a.runMobileBuild(ctx, buildOpts{
+		Target: target, Path: path, OutDir: outDir, SignProfile: signProfile,
+		DeviceFamily: deviceFamily, Scheme: scheme, Flavor: flavor, Device: device, DryRun: dryRun,
+	})
 	return v, mcpErr(err)
 }

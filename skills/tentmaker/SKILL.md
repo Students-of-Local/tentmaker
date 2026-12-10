@@ -137,6 +137,17 @@ Store one later: `sudo tentmaker connect forgejo|gitlab --url URL --token-stdin`
 - Switch channel: `sudo tentmaker setup --yes --json --channel dev` (saves it,
   keeps all else), then `sudo tentmaker update --json`. `update --channel dev`
   alone installs one dev build and leaves the saved channel.
+- Config settings: `tentmaker config list|get KEY --json` (no root) and
+  `sudo tentmaker config set KEY VALUE --json` (validates, saves atomically,
+  and reloads the service without hand-editing `config.toml`).
+- Mobile toolchains (strict ToS): ask the human to accept the vendor license
+  before running `sudo tentmaker toolchain install android --accept-android-sdk-license`
+  (Linux/macOS) or `sudo tentmaker toolchain install ios --accept-xcode-license`
+  (Apple silicon macOS only, max 2 macOS VMs). Check with `tentmaker toolchain status --json`.
+- Mobile signing & builds: list profiles with `tentmaker signing list --json`;
+  add profiles only with `--secret-stdin` (never put keys or passwords in argv
+  or files). Generate cached mobile workflows with `tentmaker init mobile PATH [--write]`,
+  or build directly on the pool with `tentmaker build apk|aab|ipa|ipad PATH [--sign PROFILE] --json`.
 - Remove, after the human's yes: `sudo tentmaker uninstall --purge --yes
   --json`, then delete the binary (`/usr/local/bin/tentmaker`,
   `~/.local/bin/tentmaker` or `C:\Program Files\Tentmaker\tentmaker.exe`).

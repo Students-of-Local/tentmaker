@@ -2005,6 +2005,14 @@ section is rewritten.
   opens, so a person can type the sudo password for the one-liner; agents (no terminal) keep
   `sudo -n`.
 
+**mobile toolchains, signing, and caches (`internal/mobile`, `internal/signing`, `internal/executor/darwin`)**
+
+- `internal/mobile/android.go` installs official Google `commandlinetools` from `dl.google.com` with pinned SHA-1 verification into `<state>/tools/android`. Explicit `--accept-android-sdk-license` writes only the accepted base `android-sdk-license` hashes (never blind `yes | sdkmanager --licenses`); NDK requires `--accept-android-ndk-license`. Linux jobs export `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `TENTMAKER_ANDROID_SDK_READONLY=1` automatically when present.
+- `internal/mobile/ios.go` requires genuine Apple silicon (`darwin/arm64`), explicit `--accept-xcode-license`, `codesign --verify` on `/Applications/Xcode.app`, installed `iphoneos` SDK, and Apple's 2-running-macOS-VM SLA cap before creating a local IPSW base VM (`tmbase-ios-xcode-<major>`, never prefixed `tentmaker-`).
+- `internal/executor/darwin` caches SHA-256-verified `actions/runner` tarballs on the Mac host and mounts them read-only via VirtioFS, backs off guest-agent polls (100 ms to 1 s), and implements `core.RepoCacher` (`cache.go`) with an exclusive per-repo `:rw` lock for `TENTMAKER_DERIVED_DATA`, `SWIFTPM_CACHE_PATH`, `COCOAPODS_CACHE_DIR`, `HOMEBREW_CACHE`, and Gradle/Flutter/Go/Cargo/Node/Python caches.
+- `internal/signing` stores non-secret metadata in `<state>/signing/profiles.json` and secret payloads only in `internal/secrets` under `signing-ios-<name>` / `signing-android-<name>`. Android signing compiles unsigned and signs post-build via `apksigner` / `jarsigner` with `0600` tmpfs password files fed over stdin; iOS signing uses stdin `.p8` API keys or ephemeral keychains wiped on exit and disables shared `:rw` caches during signed builds.
+- `tentmaker build apk|aab|ipa|ipad` composes on Tentmaker's sandbox API (`internal/cli/build.go` + `internal/mobile/build.go`), routing Android builds to Linux sandboxes and iOS/iPadOS builds to Apple silicon macOS sandboxes across the Tailscale pool.
+
 **release**
 
 - `tentmaker version --json` prints version, os, arch and channel.

@@ -265,6 +265,8 @@ Running setup again is safe: it keeps existing values unless a flag overrides th
 
 `tentmaker migrate` reads the workflows under `.github/workflows` of PATH (default: the current
 directory) and prints how each GitHub-hosted `runs-on` would change; `--write` writes the files.
+Use `--platform all` to migrate Linux, macOS, and Windows jobs together, and `--include-signing`
+to keep workflows with signing steps eligible when your pool holds the required secrets.
 A moved job keeps fork pull requests on the hosted runner:
 
 ```yaml
@@ -288,6 +290,14 @@ uses `services:` on macOS or Windows, `container:` on Windows, or a GPU or large
 The body has a before and after table of every moved `runs-on`, the fork-safe expression, a note
 that the hosted runners still work as the fallback, and the jobs it left alone. `--json` prints
 `{ok, repo, branch, base, commit, files, changed, pr: {number, url, created}, token_source, note}`.
+
+## config, toolchain, signing, init mobile and build
+
+- `tentmaker config list|get|set KEY [VALUE] [--json]`: inspect or update config settings (job limits, cache caps, guards, labels, sandbox users, mesh, updates) with validation, atomic save, and live daemon reload. Non-root users can run `list` and `get`; `set` requires root.
+- `tentmaker toolchain status [--json]` / `sudo tentmaker toolchain install android|ios ...`: inspect or install ToS-compliant Android SDK (requires `--accept-android-sdk-license`) or Apple silicon iOS/iPadOS Xcode + local IPSW base VM (requires `--accept-xcode-license`), adding runner labels and reloading the daemon.
+- `tentmaker signing list|show|add|rm`: manage named iOS/iPadOS (`api-key` or `p12`) and Android (`keystore`) signing profiles. `list` and `show` work without root and print metadata only; secrets are piped via `--secret-stdin` and stored only in `internal/secrets`. `tentmaker doctor` warns 30 days before a profile expires.
+- `tentmaker init mobile [PATH] [--write] [--device-family universal|iphone|ipad] [--sign-mode unsigned|api-key|p12] [--json]`: detect native Xcode/Gradle, Flutter, React Native, Expo, or Capacitor repos and preview or write cached Android and iOS/iPadOS workflows.
+- `tentmaker build apk|aab|ipa|ipad [PATH] [--out DIR] [--sign PROFILE] [--unsigned] [--export METHOD] [--device-family universal|iphone|ipad] [--scheme SCHEME] [--flavor FLAVOR] [--device PEER] [--dry-run] [--json]`: build mobile artifacts on a throwaway Linux or Apple silicon macOS sandbox in your pool and copy the result to `--out`.
 
 ## Files
 
