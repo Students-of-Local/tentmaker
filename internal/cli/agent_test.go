@@ -66,10 +66,17 @@ func TestAgentInfoAndSetupAutoDetect(t *testing.T) {
 	}
 
 	// MCP AgentContext refuses paths outside --root and succeeds inside --root.
-	a := &app{env: f.env, mcpRoot: repo}
+	realRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{env: f.env, mcpRoot: realRepo}
 	ctl := controller{a: a}
-	if _, err := ctl.AgentContext(context.Background(), "/etc"); err == nil {
-		t.Fatal("AgentContext allowed path outside --root")
+	if _, err := ctl.AgentContext(context.Background(), filepath.Dir(realRepo)); err == nil {
+		t.Fatal("AgentContext allowed parent path outside --root")
+	}
+	if _, err := ctl.AgentContext(context.Background(), "../escape"); err == nil {
+		t.Fatal("AgentContext allowed relative traversal outside --root")
 	}
 	got, err := ctl.AgentContext(context.Background(), ".")
 	if err != nil {
