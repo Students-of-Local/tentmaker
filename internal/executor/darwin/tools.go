@@ -60,8 +60,37 @@ type Tools interface {
 	Lchown(path string, uid, gid int) error
 }
 
+// StreamTools is an optional Tools extension for streaming sandbox exec I/O.
+type StreamTools interface {
+	Stream(ctx context.Context, c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error)
+}
+
 // OSTools is the real Tools.
 type OSTools struct{}
+
+// Stream implements StreamTools for live sandbox command execution.
+func (OSTools) Stream(ctx context.Context, c Cmd, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
+	cmd.Env, cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Env, "/", stdin, stdout, stderr
+	cmd.WaitDelay = 5 * time.Second
+	err := cmd.Run()
+	if err == nil {
+		return 0, nil
+	}
+	if ctx.Err() != nil {
+		return -1, ctx.Err()
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), nil
+	}
+	return -1, err
+}
 
 // Run implements Tools.
 func (OSTools) Run(ctx context.Context, c Cmd) (Result, error) {
