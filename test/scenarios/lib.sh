@@ -177,7 +177,7 @@ tm_build() {
 	rm -rf "$stage"
 	mkdir -p "$stage" "$out"
 	(cd "$SCN_ROOT" && CGO_ENABLED=0 timeout 600 go build -trimpath ${tags:+-tags "$tags"} \
-		-ldflags "-s -w -X github.com/baney75/tentmaker/internal/cli.Version=$version" -o "$stage/$bin" ./cmd/tentmaker)
+		-ldflags "-s -w -X github.com/Students-of-Local/tentmaker/internal/cli.Version=$version" -o "$stage/$bin" ./cmd/tentmaker)
 	cp "$SCN_ROOT/LICENSE" "$SCN_ROOT/README.md" "$stage/"
 	if [ "$OS" = windows ]; then
 		rm -f "$out/$name.zip"

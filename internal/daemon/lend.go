@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
 )
 
 // lendTimeout bounds invite, leave, devices and remove: each is a state

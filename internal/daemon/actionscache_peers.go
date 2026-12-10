@@ -1,6 +1,6 @@
 package daemon
 
-import "github.com/baney75/tentmaker/internal/actionscache"
+import "github.com/Students-of-Local/tentmaker/internal/actionscache"
 
 type podnetUplinker interface {
 	PodnetUplinkCgroup() string

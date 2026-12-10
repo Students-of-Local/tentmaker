@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/audit"
+	"github.com/Students-of-Local/tentmaker/internal/audit"
 )
 
 func TestAuditCLICleanAndDirty(t *testing.T) {

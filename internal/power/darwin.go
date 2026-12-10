@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // pmsetPower reads `pmset -g batt`.

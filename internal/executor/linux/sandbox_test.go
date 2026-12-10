@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 const sbx = "sbx-0123456789ab"

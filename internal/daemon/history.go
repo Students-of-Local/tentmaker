@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/alerts"
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/observe"
-	"github.com/baney75/tentmaker/internal/runs"
-	"github.com/baney75/tentmaker/internal/testresults"
+	"github.com/Students-of-Local/tentmaker/internal/alerts"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/observe"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/testresults"
 )
 
 // history is this device's run history and alerts. apply rebuilds it when

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	fakeexec "github.com/baney75/tentmaker/internal/executor/fake"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeexec "github.com/Students-of-Local/tentmaker/internal/executor/fake"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 var (

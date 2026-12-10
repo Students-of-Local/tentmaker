@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // SandboxSource is the Source a sandbox's job record carries. No broker

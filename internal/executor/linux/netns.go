@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 // Each job runs in a network namespace of its own, so it has its own

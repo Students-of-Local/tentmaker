@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 const testSHA = "0123456789abcdef0123456789abcdef01234567"

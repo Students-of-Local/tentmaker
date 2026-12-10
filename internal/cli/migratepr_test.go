@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/daemon"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/daemon"
 )
 
 const ciWorkflow = `name: CI

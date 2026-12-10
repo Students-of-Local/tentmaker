@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/update"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/update"
 )
 
 // ReleaseBase is where release assets download from.

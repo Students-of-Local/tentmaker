@@ -20,8 +20,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/executor/joblog"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/executor/joblog"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // Limits bound one job's scan. Zero fields take the defaults below.

@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
 )
 
 // QuotaNeed is about what one bench run's five devices bill the API: a

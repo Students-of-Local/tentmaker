@@ -9,12 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/forge/forgejo"
-	"github.com/baney75/tentmaker/internal/forge/github"
-	"github.com/baney75/tentmaker/internal/forge/gitlab"
-	"github.com/baney75/tentmaker/internal/secrets"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/forge/forgejo"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/forge/gitlab"
+	"github.com/Students-of-Local/tentmaker/internal/secrets"
 )
 
 // ForgeFactory builds a forge client. token reads the secret store on every

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 // ownerWorker is a sandbox.Worker with sandboxes in a map; it counts the

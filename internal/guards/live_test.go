@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 // Reads the real host. Run with: go test -tags live ./internal/guards

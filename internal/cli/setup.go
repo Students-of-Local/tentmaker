@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/binsafe"
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/daemon"
-	"github.com/baney75/tentmaker/internal/forge/github"
-	"github.com/baney75/tentmaker/internal/secrets"
-	"github.com/baney75/tentmaker/internal/service"
+	"github.com/Students-of-Local/tentmaker/internal/binsafe"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/daemon"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/secrets"
+	"github.com/Students-of-Local/tentmaker/internal/service"
 )
 
 const usageSetup = `tentmaker setup [flags]

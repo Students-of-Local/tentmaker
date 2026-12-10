@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // TestRunnerModeLikeGitHub runs the broker's runner-mode tests again

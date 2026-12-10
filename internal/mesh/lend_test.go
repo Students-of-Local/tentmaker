@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // lendHost is alice-mac, a broker in pool "home" with a state dir, and its

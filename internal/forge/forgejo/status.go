@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // PendingCommits lists open PR heads (FromFork set for forks), the default

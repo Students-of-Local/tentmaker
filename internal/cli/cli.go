@@ -22,23 +22,23 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/binsafe"
-	"github.com/baney75/tentmaker/internal/checks"
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/daemon"
-	"github.com/baney75/tentmaker/internal/executor"
-	"github.com/baney75/tentmaker/internal/guards"
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/power"
-	"github.com/baney75/tentmaker/internal/sandbox"
-	"github.com/baney75/tentmaker/internal/secrets"
-	"github.com/baney75/tentmaker/internal/service"
-	"github.com/baney75/tentmaker/internal/update"
+	"github.com/Students-of-Local/tentmaker/internal/binsafe"
+	"github.com/Students-of-Local/tentmaker/internal/checks"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/daemon"
+	"github.com/Students-of-Local/tentmaker/internal/executor"
+	"github.com/Students-of-Local/tentmaker/internal/guards"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/power"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/secrets"
+	"github.com/Students-of-Local/tentmaker/internal/service"
+	"github.com/Students-of-Local/tentmaker/internal/update"
 )
 
-// Version is set at build time with -ldflags "-X github.com/baney75/tentmaker/internal/cli.Version=...".
+// Version is set at build time with -ldflags "-X github.com/Students-of-Local/tentmaker/internal/cli.Version=...".
 var Version = "0.0.0-dev"
 
 // Exit codes from docs/CLI.md.

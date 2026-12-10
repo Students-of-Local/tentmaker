@@ -57,9 +57,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/buildcache"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/repocache"
+	"github.com/Students-of-Local/tentmaker/internal/buildcache"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/repocache"
 )
 
 // PodnetHost is the container-to-host alias Podman puts in /etc/hosts.

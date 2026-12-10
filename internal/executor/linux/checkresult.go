@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // LogTailBytes is how much of log.txt CheckResult returns.

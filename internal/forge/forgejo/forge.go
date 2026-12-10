@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // runInfo is what a job needs from its run.

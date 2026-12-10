@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/baney75/tentmaker/internal/audit"
+	"github.com/Students-of-Local/tentmaker/internal/audit"
 )
 
 const usageAudit = `tentmaker audit [PATH] [--base REF] [--max-lines N] [--json]

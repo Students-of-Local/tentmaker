@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	fakeexec "github.com/baney75/tentmaker/internal/executor/fake"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeexec "github.com/Students-of-Local/tentmaker/internal/executor/fake"
 )
 
 func copyOffer(repo string) core.WorkOffer {

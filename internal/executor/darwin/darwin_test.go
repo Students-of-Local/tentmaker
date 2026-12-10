@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 var secret = []byte(`S3CRET-jit-config-do-not-leak`)

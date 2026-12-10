@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/checks"
+	"github.com/Students-of-Local/tentmaker/internal/checks"
 )
 
 // TestWorkloadsPlan runs Tentmaker's own planner over each workload file,

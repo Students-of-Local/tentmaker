@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/baney75/tentmaker/internal/cli"
+	"github.com/Students-of-Local/tentmaker/internal/cli"
 )
 
 func main() { os.Exit(cli.Main(os.Args[1:])) }

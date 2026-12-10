@@ -19,16 +19,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	fakeexec "github.com/baney75/tentmaker/internal/executor/fake"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
-	"github.com/baney75/tentmaker/internal/guards"
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/power"
-	"github.com/baney75/tentmaker/internal/secrets"
-	"github.com/baney75/tentmaker/internal/update"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeexec "github.com/Students-of-Local/tentmaker/internal/executor/fake"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/guards"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/power"
+	"github.com/Students-of-Local/tentmaker/internal/secrets"
+	"github.com/Students-of-Local/tentmaker/internal/update"
 )
 
 // memStore is an in-memory secrets.Store.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/baney75/tentmaker/skills"
+	"github.com/Students-of-Local/tentmaker/skills"
 )
 
 const usageSkills = `tentmaker skills list [--json]

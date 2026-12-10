@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // fakeSender records magic packets instead of sending them: no test opens

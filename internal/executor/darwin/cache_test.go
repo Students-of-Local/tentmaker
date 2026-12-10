@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
 )
 
 func TestDarwinRepoCacheExclusiveMountAndRelease(t *testing.T) {

@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/observe"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/observe"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // The control API serves the metrics and the status page from the daemon's

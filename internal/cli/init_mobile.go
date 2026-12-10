@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
 )
 
 const usageInit = `tentmaker init mobile [PATH] [--write] [--device-family universal|iphone|ipad] [--sign-mode unsigned|api-key|p12] [--json]

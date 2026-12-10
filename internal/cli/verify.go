@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/forge/github"
-	"github.com/baney75/tentmaker/internal/httpsafe"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/httpsafe"
 )
 
 // verifyTimeout bounds the one API call that checks a new token.

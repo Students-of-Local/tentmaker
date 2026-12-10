@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // A 429 that asks for an hour fails the call at once with the reset; it

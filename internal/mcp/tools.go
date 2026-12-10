@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/runs"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 // prop is one tool argument.

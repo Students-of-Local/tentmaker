@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // WakeAfter is how long a queued job waits with no runner before Waiting

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 func TestConfigListGetSet(t *testing.T) {

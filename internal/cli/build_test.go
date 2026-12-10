@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/signing"
+	"github.com/Students-of-Local/tentmaker/internal/signing"
 )
 
 func TestBuildCLIDryRunExpiryRepoACLMCPConfinementAndExport(t *testing.T) {

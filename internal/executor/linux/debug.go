@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/runs"
-	"github.com/baney75/tentmaker/internal/testresults"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/testresults"
 )
 
 // Debugging a failed job (docs/DESIGN.md, "Debugging a failed job").

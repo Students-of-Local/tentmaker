@@ -1,4 +1,4 @@
-module github.com/baney75/tentmaker
+module github.com/Students-of-Local/tentmaker
 
 go 1.25.0
 

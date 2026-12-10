@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 // rateLimitedFirstJob is a forge whose FirstJob is rate limited.

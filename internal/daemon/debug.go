@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // FlakyWindow is how far back flaky and why read the pool's history.

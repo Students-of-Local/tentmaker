@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/httpsafe"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/httpsafe"
 )
 
 // The archive relay. A check's source archive is fetched by the broker that

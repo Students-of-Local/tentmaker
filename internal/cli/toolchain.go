@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
 )
 
 const usageToolchain = `tentmaker toolchain status [--json]

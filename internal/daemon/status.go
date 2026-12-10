@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/budget"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/budget"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
 )
 
 // Status is the daemon's view for `tentmaker status`, the control API and

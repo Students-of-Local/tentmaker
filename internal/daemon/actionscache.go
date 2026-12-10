@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/netip"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // startCache serves the GitHub Actions cache on its own loopback listener.

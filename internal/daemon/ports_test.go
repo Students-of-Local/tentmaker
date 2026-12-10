@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/executor/linux"
-	"github.com/baney75/tentmaker/internal/executor/windows"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/executor/linux"
+	"github.com/Students-of-Local/tentmaker/internal/executor/windows"
 )
 
 // The job fence opens exactly the relay port, and the relay and control API

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
 )
 
 const usageMigrate = `tentmaker migrate [PATH] [--platform linux|macos|windows|all] [--write] [--pr] [--all] [--include-signing] [--json]

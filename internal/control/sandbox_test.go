@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 // fakeSandboxes records the caller of every call. Its one sandbox runs an

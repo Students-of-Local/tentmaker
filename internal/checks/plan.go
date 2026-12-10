@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // Skip is a workflow job Plan won't run, with the reason in plain words.
