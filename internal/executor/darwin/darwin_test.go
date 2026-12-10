@@ -942,10 +942,10 @@ func TestVMSize(t *testing.T) {
 			t.Errorf("%+v: %d %d", c.l, m, c2)
 		}
 	}
-	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "sha256sum -c --quiet -") || strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "TENTMAKER_JOBS") {
+	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false, false), "sha256sum -c --quiet -") || strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false, false), "TENTMAKER_JOBS") {
 		t.Fatal("linux runner script")
 	}
-	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false), "actions-runner-linux-arm64-"+RunnerVersion) {
+	if !strings.Contains(runnerScript(runnerPin("linux"), "linux", 0, false, false), "actions-runner-linux-arm64-"+RunnerVersion) {
 		t.Fatal("linux asset")
 	}
 }

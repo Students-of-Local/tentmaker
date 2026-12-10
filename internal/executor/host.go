@@ -30,7 +30,7 @@ func forHost(goos, goarch string, cfg config.Config, binary func(core.Platform) 
 	case "linux":
 		e = linux.New(linuxOptions(cfg, binary, log, goarch))
 	case "darwin":
-		e = darwin.New(darwin.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, Log: log, Binary: binary, HostArch: goarch})
+		e = darwin.New(darwin.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, CacheMax: repoCacheMax(cfg), Log: log, Binary: binary, HostArch: goarch})
 	case "windows":
 		e = windows.New(windows.Options{StateDir: cfg.StateDir, CacheDir: cfg.CacheDir, Log: log, Binary: binary, Arch: ghArch(goarch), AllowLAN: cfg.Guards.AllowLAN})
 	default:
