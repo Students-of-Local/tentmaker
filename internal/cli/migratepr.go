@@ -18,20 +18,22 @@ import (
 	"github.com/baney75/tentmaker/internal/forge/github"
 )
 
-const usageMigrate = `tentmaker migrate [PATH] [--platform linux|macos|windows] [--write] [--pr] [--all] [--json]
+const usageMigrate = `tentmaker migrate [PATH] [--platform linux|macos|windows|all] [--write] [--pr] [--all] [--include-signing] [--json]
 
 Point a checkout's GitHub workflows at the Tentmaker pool. With no flag it
 reports what it would change.
 
-  --platform P   linux, macos or windows (default: this device's OS)
-  --write        edit .github/workflows in place
-  --pr           commit the edits on branch tentmaker/migrate, push it to
-                 origin and open a pull request (or update the open one).
-                 The working tree must be clean. The token is gh's (as the
-                 person who ran sudo), else the Tentmaker service opens it
-                 with the token it holds (needs sudo).
-  --all          send fork pull requests to the pool too. By default they
-                 stay on GitHub-hosted runners; Tentmaker never runs them.
+  --platform P        linux, macos, windows or all (default: this device's OS)
+  --write             edit .github/workflows in place
+  --pr                commit the edits on branch tentmaker/migrate, push it to
+                      origin and open a pull request (or update the open one).
+                      The working tree must be clean. The token is gh's (as the
+                      person who ran sudo), else the Tentmaker service opens it
+                      with the token it holds (needs sudo).
+  --all               send fork pull requests to the pool too. By default they
+                      stay on GitHub-hosted runners; Tentmaker never runs them.
+  --include-signing   also migrate jobs that sign, release, deploy or read
+                      secrets (use only on private repos served by your pool).
   --json`
 
 // migrateBranch is the branch migrate --pr owns: it is rebuilt from the

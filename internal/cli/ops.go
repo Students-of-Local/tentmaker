@@ -173,9 +173,9 @@ func (a *app) migrate(p, platform string, write bool, o github.MigrateOptions) (
 		platform = daemon.HostPlatform(a.env.GOOS, a.env.GOARCH).OS
 	}
 	switch platform {
-	case "linux", "macos", "windows":
+	case "linux", "macos", "windows", "all":
 	default:
-		return migrateView{}, usage("use --platform linux, macos or windows", "--platform %q is not linux, macos or windows", platform)
+		return migrateView{}, usage("use --platform linux, macos, windows or all", "--platform %q is not linux, macos, windows or all", platform)
 	}
 	files, err := workflowFiles(p)
 	if err != nil {
@@ -225,10 +225,11 @@ func (v migrateView) exitCode() int {
 
 func (a *app) cmdMigrate(args []string) (any, error) {
 	f := a.flags("migrate", commands["migrate"].usage)
-	platform := f.String("platform", "", "linux, macos or windows")
+	platform := f.String("platform", "", "linux, macos, windows or all")
 	write := f.Bool("write", false, "write the changes")
 	pr := f.Bool("pr", false, "commit the changes on branch "+migrateBranch+", push it and open or update a pull request")
 	all := f.Bool("all", false, "send fork pull requests to the pool too (no fork-safe expression)")
+	includeSigning := f.Bool("include-signing", false, "also migrate jobs that sign, release, deploy or read secrets (for private pools)")
 	pos, err := a.parse(f, args)
 	if err != nil {
 		return nil, err
@@ -240,15 +241,16 @@ func (a *app) cmdMigrate(args []string) (any, error) {
 	if len(pos) == 1 {
 		p = pos[0]
 	}
+	opts := github.MigrateOptions{All: *all, IncludeSigning: *includeSigning}
 	if *pr {
-		pv, err := a.migratePR(a.ctx, p, *platform, github.MigrateOptions{All: *all})
+		pv, err := a.migratePR(a.ctx, p, *platform, opts)
 		if err != nil {
 			return nil, err
 		}
 		a.printMigratePR(pv)
 		return pv, nil
 	}
-	v, err := a.migrate(p, *platform, *write, github.MigrateOptions{All: *all})
+	v, err := a.migrate(p, *platform, *write, opts)
 	if err != nil {
 		return nil, err
 	}
