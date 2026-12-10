@@ -870,7 +870,7 @@ func (a *app) serviceBinary() (bin, note string, err error) {
 		}
 		return target, fmt.Sprintf("the service runs %s, a copy only root can change, because %s; remove %s and use %s", target, why, exe, target), nil
 	}
-	return "", "", fmt.Errorf("the service won't run %s as root because %s, and there is no root-owned folder to copy it into (%s); install it with root: curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sudo sh",
+	return "", "", fmt.Errorf("the service won't run %s as root because %s, and there is no root-owned folder to copy it into (%s); install it with root: curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sudo sh",
 		exe, why, strings.Join(skipped, "; "))
 }
 

@@ -492,8 +492,8 @@ func TestParseDays(t *testing.T) {
 }
 
 func TestOrigin(t *testing.T) {
-	cfg := "[remote \"upstream\"]\n\turl = https://github.com/x/y\n[remote \"origin\"]\n\turl = https://github.com/baney75/tentmaker.git\n\tfetch = +refs/heads/*\n"
-	if got := repoFromOrigin(gitOrigin(cfg), "github.com"); got != "baney75/tentmaker" {
+	cfg := "[remote \"upstream\"]\n\turl = https://github.com/x/y\n[remote \"origin\"]\n\turl = https://github.com/Students-of-Local/tentmaker.git\n\tfetch = +refs/heads/*\n"
+	if got := repoFromOrigin(gitOrigin(cfg), "github.com"); got != "Students-of-Local/tentmaker" {
 		t.Errorf("https: %q", got)
 	}
 	if got := repoFromOrigin("git@github.com:o/n.git", "github.com"); got != "o/n" {

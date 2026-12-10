@@ -261,7 +261,7 @@ func TestMetricsFormatAndValues(t *testing.T) {
 		{"tentmaker_slots", []string{"state", "free"}, 2},
 		{"tentmaker_jobs_running", nil, 2},
 		{"tentmaker_executor_ready", []string{"executor", "linux-podman"}, 1},
-		{"tentmaker_jobs_queued", []string{"repo", "baney75/tentmaker", "mode", "runner"}, 3},
+		{"tentmaker_jobs_queued", []string{"repo", "Students-of-Local/tentmaker", "mode", "runner"}, 3},
 		{"tentmaker_jobs_queued", []string{"repo", "baney75/notes", "mode", "checks"}, 1},
 		{"tentmaker_broker_device_runners", []string{"worker", "laptop"}, 1},
 		{"tentmaker_forge_api_requests_total", []string{"forge", "github"}, 5120},
@@ -377,7 +377,7 @@ func TestPageSelfContained(t *testing.T) {
 		u := html.UnescapeString(m[1])
 		switch {
 		case u == "metrics", strings.HasPrefix(u, "data:image/svg+xml"),
-			strings.HasPrefix(u, "https://github.com/baney75/"), strings.HasPrefix(u, "https://gitlab.com/baney75/"):
+			strings.HasPrefix(u, "https://github.com/baney75/"), strings.HasPrefix(u, "https://github.com/Students-of-Local/"), strings.HasPrefix(u, "https://gitlab.com/baney75/"):
 		default:
 			t.Errorf("page loads or links outside itself: %q", u)
 		}
@@ -418,12 +418,12 @@ func TestPageContent(t *testing.T) {
 		"laptop", "on battery at 31%", "Held back by: battery, memory",
 		"nas", "Unreachable: no answer in 2s",
 		// Running jobs with forge links.
-		"https://github.com/baney75/tentmaker/actions/runs/19007", "running 3m",
+		"https://github.com/Students-of-Local/tentmaker/actions/runs/19007", "running 3m",
 		"https://gitlab.com/baney75/notes/-/pipelines/77",
 		// Queue, deduplicated, and quota.
 		"3 waiting", "4180 of 5000", "resets in 37m",
 		// Failures: lint on studio, e2e on laptop, the old one.
-		"golangci-lint", "playwright test", "https://github.com/baney75/tentmaker/actions/runs/19003",
+		"golangci-lint", "playwright test", "https://github.com/Students-of-Local/tentmaker/actions/runs/19003",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)

@@ -10,7 +10,7 @@ description: >-
 
 Tentmaker runs CI jobs in throwaway sandboxes on the user's own devices, pooled
 over Tailscale. You drive it with the `tentmaker` CLI. The command contract is
-https://github.com/baney75/tentmaker/blob/main/docs/CLI.md; use only commands
+https://github.com/Students-of-Local/tentmaker/blob/main/docs/CLI.md; use only commands
 and flags it defines (`tentmaker <command> --help` lists them).
 
 ## Contract
@@ -48,12 +48,12 @@ installed, not set up (exit 4), or running (exit 0, skip to step 5).
 
 ### 2. Install the binary
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --no-setup
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --no-setup
 ```
 Windows, in a PowerShell running as Administrator (if yours isn't, hand the
 human these lines to run in one):
 ```powershell
-$env:TENTMAKER_NO_SETUP = '1'; irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+$env:TENTMAKER_NO_SETUP = '1'; irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 Tell the human a Windows device runs only Windows jobs (`runs-on: [self-hosted,
 tentmaker, Windows]`); v0.1 runs no Linux jobs there. Use `--channel dev` (or

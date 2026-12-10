@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tentmaker installer for Linux and macOS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --channel dev
 #   curl -fsSL .../install.sh | sh -s -- --yes -- --memory 4GiB --boost-memory 12GiB --repo owner/name
 #   curl -fsSL .../install.sh | sh -s -- --yes -- --repo-here --pr   (from a checkout)
@@ -28,7 +28,7 @@
 # password there (sudo -v), so a person can run the piped one-liner.
 #
 # Testing hooks: TENTMAKER_DOWNLOAD_BASE replaces
-# https://github.com/baney75/tentmaker/releases (a URL or a local directory
+# https://github.com/Students-of-Local/tentmaker/releases (a URL or a local directory
 # with the same layout); TENTMAKER_SUDO replaces the sudo command.
 #
 # Everything runs inside main, called on the last line, so a partial
@@ -36,7 +36,7 @@
 
 set -eu
 
-TM_REPO_URL="https://github.com/baney75/tentmaker"
+TM_REPO_URL="https://github.com/Students-of-Local/tentmaker"
 
 say() { printf 'tentmaker-install: %s\n' "$*" >&2; }
 
@@ -82,11 +82,11 @@ usage: install.sh [--channel stable|dev] [--version X.Y.Z] [--prefix DIR]
 
 From a checkout of your repo, set up this machine and open a pull request
 that moves CI onto it:
-  curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+  curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
     sh -s -- --yes -- --repo-here --pr
 
 Example for agents (one JSON line on stdout, with "ok" and "next"):
-  curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+  curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
     sh -s -- --yes --json -- --repo-here --pr
 
 Docs: $TM_REPO_URL
@@ -101,7 +101,7 @@ detect_os() {
 		Darwin) echo darwin ;;
 		MINGW* | MSYS* | CYGWIN* | Windows_NT)
 			die "this is the Linux and macOS installer" \
-				"on Windows run in PowerShell: irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex" ;;
+				"on Windows run in PowerShell: irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex" ;;
 		*) die "unsupported OS $(uname -s)" "Tentmaker runs on Linux, macOS and Windows" ;;
 	esac
 }

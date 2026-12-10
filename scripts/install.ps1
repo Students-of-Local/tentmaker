@@ -10,7 +10,7 @@
 
   One line, from an Administrator PowerShell:
 
-    irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+    irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 
   Piped through iex the script can't take parameters, so it reads these
   environment variables instead (set them first, in the same session):
@@ -27,16 +27,16 @@
   request that moves Windows CI onto it (setup runs in the current folder):
 
     $env:TENTMAKER_YES = '1'; $env:TENTMAKER_SETUP_ARGS = '--repo-here --pr'
-    irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+    irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 
   TENTMAKER_SETUP_ARGS is split on spaces; an argument with a space in it
   needs the parameter form below. Saved as a file, or as a script block, it
   takes parameters:
 
     .\install.ps1 -Channel dev -Yes -SetupArgs '--memory','4GiB'
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1))) -Channel dev -Yes
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1))) -Channel dev -Yes
 
-  TENTMAKER_DOWNLOAD_BASE replaces https://github.com/baney75/tentmaker/releases
+  TENTMAKER_DOWNLOAD_BASE replaces https://github.com/Students-of-Local/tentmaker/releases
   (a URL or a local directory with the same layout) for testing.
 
 .PARAMETER Channel
@@ -79,8 +79,8 @@ function Install-Tentmaker {
     $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far slower with the progress bar
     Set-StrictMode -Version 2.0
 
-    $repoUrl = 'https://github.com/baney75/tentmaker'
-    $rawInstall = 'irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex'
+    $repoUrl = 'https://github.com/Students-of-Local/tentmaker'
+    $rawInstall = 'irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex'
 
     function Say([string]$msg) { Write-Host "tentmaker-install: $msg" }
     $emitted = @{ done = $false }
@@ -102,7 +102,7 @@ function Install-Tentmaker {
     }
 
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
-        Fail 'this is the Windows installer' 'on Linux or macOS run: curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh'
+        Fail 'this is the Windows installer' 'on Linux or macOS run: curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh'
     }
 
     $Channel = $Channel.Trim().ToLowerInvariant()

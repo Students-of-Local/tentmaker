@@ -17,7 +17,7 @@ import (
 )
 
 // ReleaseBase is where release assets download from.
-const ReleaseBase = "https://github.com/baney75/tentmaker/releases/download"
+const ReleaseBase = "https://github.com/Students-of-Local/tentmaker/releases/download"
 
 // BinaryDownloadTimeout bounds fetching a guest binary.
 const BinaryDownloadTimeout = 10 * time.Minute

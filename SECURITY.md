@@ -4,7 +4,7 @@ Tentmaker runs other people's code on your machines, so we treat security report
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub: open the repo's **Security** tab and choose **Report a vulnerability** ([direct link](https://github.com/baney75/tentmaker/security/advisories/new)). Please don't open a public issue, pull request or discussion for it.
+Report it privately through GitHub: open the repo's **Security** tab and choose **Report a vulnerability** ([direct link](https://github.com/Students-of-Local/tentmaker/security/advisories/new)). Please don't open a public issue, pull request or discussion for it.
 
 Include what you can of:
 

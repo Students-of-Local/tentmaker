@@ -85,7 +85,7 @@ sudo tentmaker doctor --json
   so heavy suites run fast instead of serializing on 2 cores.
 - Never silently mask a Tentmaker bug with per-repo hacks. If a container fails to
   start, a cache misses unexpectedly, or a device drops out of the pool, inspect
-  `sudo tentmaker logs -n 200` and fix the root cause upstream in `baney75/tentmaker`
+  `sudo tentmaker logs -n 200` and fix the root cause upstream in `Students-of-Local/tentmaker`
   with a regression test.
 
 ### 6. Rootless container gotchas on Linux

@@ -59,7 +59,7 @@ func ArchiveName(goos, goarch string) string {
 // Options configures an Updater. Zero values get safe defaults.
 type Options struct {
 	APIBase string       // default https://api.github.com
-	Repo    string       // default baney75/tentmaker
+	Repo    string       // default Students-of-Local/tentmaker
 	HTTP    *http.Client // default: dial, TLS and header timeouts
 	// APITimeout bounds each API call (default 30 s); DownloadTimeout bounds
 	// each asset download (default 10 min).
@@ -83,7 +83,7 @@ func New(o Options) *Updater {
 	}
 	o.APIBase = strings.TrimRight(o.APIBase, "/")
 	if o.Repo == "" {
-		o.Repo = "baney75/tentmaker"
+		o.Repo = "Students-of-Local/tentmaker"
 	}
 	if o.HTTP == nil {
 		o.HTTP = defaultHTTP()

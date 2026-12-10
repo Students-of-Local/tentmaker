@@ -188,7 +188,7 @@ func repoName(v any) error {
 	s := v.(string)
 	if strings.TrimSpace(s) != s || strings.ContainsAny(s, " \t\n") || strings.HasPrefix(s, "/") ||
 		strings.HasSuffix(s, "/") || !strings.Contains(s, "/") || strings.Contains(s, "//") {
-		return fmt.Errorf("%q is not a repository; use owner/name, like baney75/tentmaker", s)
+		return fmt.Errorf("%q is not a repository; use owner/name, like Students-of-Local/tentmaker", s)
 	}
 	return nil
 }

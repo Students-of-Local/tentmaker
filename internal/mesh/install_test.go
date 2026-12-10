@@ -21,7 +21,7 @@ const wantScript = `set -eu
 exec 2>&1
 f=$(mktemp)
 trap 'rm -f "$f"' EXIT
-curl -fsSL --max-time 300 https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh -o "$f"
+curl -fsSL --max-time 300 https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh -o "$f"
 if [ "$(id -u)" -eq 0 ]; then sh "$f" --channel 'dev' --yes -- --json --pool 'home' --memory '4GiB' --boost-memory '12GiB' --repo 'alice/app' --repo 'alice/site.io'; else sudo -n sh "$f" --channel 'dev' --yes -- --json --pool 'home' --memory '4GiB' --boost-memory '12GiB' --repo 'alice/app' --repo 'alice/site.io'; fi`
 
 func TestRemoteInstallArgv(t *testing.T) {
@@ -101,7 +101,7 @@ func TestRemoteInstallWindows(t *testing.T) {
 			t.Fatalf("%s: want an error for a Windows host", host)
 		}
 		msg := err.Error()
-		if !strings.Contains(msg, "Windows") || !strings.Contains(msg, "irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1") ||
+		if !strings.Contains(msg, "Windows") || !strings.Contains(msg, "irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1") ||
 			!strings.Contains(msg, "-Channel dev") || !strings.Contains(msg, "tentmaker setup --yes --json --memory '4GiB'") {
 			t.Errorf("%s: message lacks the PowerShell to run:\n%s", host, msg)
 		}
@@ -110,7 +110,7 @@ func TestRemoteInstallWindows(t *testing.T) {
 		}
 	}
 	got := windowsCommand("stable", nil)
-	if got != "irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex; tentmaker setup --yes --json" {
+	if got != "irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex; tentmaker setup --yes --json" {
 		t.Errorf("stable windows command: %s", got)
 	}
 }
