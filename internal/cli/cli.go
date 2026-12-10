@@ -308,6 +308,7 @@ func init() {
 		"pool":         {"tentmaker pool [--json]", (*app).cmdPool},
 		"budget":       {usageBudget, (*app).cmdBudget},
 		"config":       {usageConfig, (*app).cmdConfig},
+		"toolchain":    {usageToolchain, (*app).cmdToolchain},
 		"schedule":     {usageSchedule, (*app).cmdSchedule},
 		"repo":         {usageRepo, (*app).cmdRepo},
 		"connect":      {"tentmaker connect github|forgejo|gitlab [--url URL] [--token-stdin] [--json]", (*app).cmdConnect},
@@ -316,6 +317,7 @@ func init() {
 		"join":         {usageJoin, (*app).cmdJoin},
 		"leave":        {"tentmaker leave [--json]\n\nDrops this device out of the pool it joined with tentmaker join.", (*app).cmdLeave},
 		"migrate":      {usageMigrate, (*app).cmdMigrate},
+		"init":         {usageInit, (*app).cmdInit},
 		"audit":        {usageAudit, (*app).cmdAudit},
 		"pause":        {"tentmaker pause [--for DURATION] [REASON...] [--json]", (*app).cmdPause},
 		"resume":       {"tentmaker resume [--json]", (*app).cmdResume},
@@ -352,6 +354,7 @@ Usage:
   tentmaker budget                the budget and the current decision
   tentmaker budget set [flags]    change the budget
   tentmaker config list|get|set   inspect or change device settings
+  tentmaker toolchain status      inspect or install Android / iOS toolchains
   tentmaker schedule list|add|remove
   tentmaker repo list|add|remove  repositories this device serves
   tentmaker connect github|forgejo|gitlab
@@ -361,6 +364,7 @@ Usage:
   tentmaker join                  lend this device to a pool (code on stdin)
   tentmaker leave                 drop out of the pool this device joined
   tentmaker migrate [PATH]        point workflows at Tentmaker
+  tentmaker init mobile [--write] generate cached Android and iOS/iPadOS workflows
   tentmaker audit [PATH]          check CI speed, test hygiene, and PR readiness
   tentmaker pause [--for D] [REASON...]
   tentmaker resume
