@@ -317,6 +317,7 @@ func init() {
 		"join":         {usageJoin, (*app).cmdJoin},
 		"leave":        {"tentmaker leave [--json]\n\nDrops this device out of the pool it joined with tentmaker join.", (*app).cmdLeave},
 		"migrate":      {usageMigrate, (*app).cmdMigrate},
+		"init":         {usageInit, (*app).cmdInit},
 		"audit":        {usageAudit, (*app).cmdAudit},
 		"pause":        {"tentmaker pause [--for DURATION] [REASON...] [--json]", (*app).cmdPause},
 		"resume":       {"tentmaker resume [--json]", (*app).cmdResume},
@@ -363,6 +364,7 @@ Usage:
   tentmaker join                  lend this device to a pool (code on stdin)
   tentmaker leave                 drop out of the pool this device joined
   tentmaker migrate [PATH]        point workflows at Tentmaker
+  tentmaker init mobile [--write] generate cached Android and iOS/iPadOS workflows
   tentmaker audit [PATH]          check CI speed, test hygiene, and PR readiness
   tentmaker pause [--for D] [REASON...]
   tentmaker resume
