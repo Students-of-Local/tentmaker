@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 func plan(t *testing.T, file, forge string) ([]core.CheckJob, []Skip) {

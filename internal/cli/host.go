@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/executor/darwin"
-	"github.com/baney75/tentmaker/internal/executor/linux"
-	"github.com/baney75/tentmaker/internal/executor/windows"
-	"github.com/baney75/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/executor/darwin"
+	"github.com/Students-of-Local/tentmaker/internal/executor/linux"
+	"github.com/Students-of-Local/tentmaker/internal/executor/windows"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
 )
 
 // readLine reads bytes up to a newline, one at a time, so nothing after the

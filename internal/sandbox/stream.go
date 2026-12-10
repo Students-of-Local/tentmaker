@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // The answer to an exec (and to a copy out) is a stream of frames: one

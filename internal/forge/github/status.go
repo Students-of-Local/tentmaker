@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // MaxDescription is GitHub's limit on a commit status description.

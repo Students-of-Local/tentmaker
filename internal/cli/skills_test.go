@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/skills"
+	"github.com/Students-of-Local/tentmaker/skills"
 )
 
 func TestSkillsListAndInstall(t *testing.T) {

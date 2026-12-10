@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // A job's CPU ceiling is the pool's CPU limit when it starts, so a job alone

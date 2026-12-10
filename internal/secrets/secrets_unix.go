@@ -12,7 +12,7 @@ import (
 	"runtime"
 	"syscall"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 // DefaultDir is where Default keeps secrets on this OS.

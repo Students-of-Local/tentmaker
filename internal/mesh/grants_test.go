@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // nodeBroker binds every grant to the tailnet node that asked for it, as

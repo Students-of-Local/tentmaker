@@ -35,7 +35,7 @@ main() {
 	trap 'rm -rf "$stage"' EXIT INT TERM
 
 	cd "$root"
-	ldflags="-s -w -X github.com/baney75/tentmaker/internal/cli.Version=$version"
+	ldflags="-s -w -X github.com/Students-of-Local/tentmaker/internal/cli.Version=$version"
 	rm -f "$out"/tentmaker_*.tar.gz "$out"/tentmaker_*.zip "$out/SHA256SUMS"
 	pids=""
 	for os in linux darwin windows; do

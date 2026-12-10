@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 // TestQueueToWakeTime measures, on a fake clock, how long a job that only

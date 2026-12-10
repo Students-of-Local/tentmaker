@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 type fakeRuns struct {

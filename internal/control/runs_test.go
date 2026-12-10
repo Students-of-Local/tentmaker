@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 func (f *fakeHandler) Runs(ctx context.Context, q runs.Query) (runs.Answer, error) {

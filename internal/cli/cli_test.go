@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/daemon"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/daemon"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 // TestSetupYesJSON is setup end to end against fakes: saved config, the

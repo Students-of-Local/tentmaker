@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/daemon"
-	"github.com/baney75/tentmaker/internal/mobile"
-	"github.com/baney75/tentmaker/skills"
+	"github.com/Students-of-Local/tentmaker/internal/daemon"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/skills"
 )
 
 const usageAgent = `tentmaker agent info [--path DIR] [--json]

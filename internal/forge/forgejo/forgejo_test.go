@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // leakMarker is the fake credential the client is given; any error or log

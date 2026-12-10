@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // fakeDebug is what the fake daemon's test and debug routes serve and saw.

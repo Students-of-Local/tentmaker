@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
 )
 
 const fakeOID = "0123456789abcdef0123456789abcdef01234567"

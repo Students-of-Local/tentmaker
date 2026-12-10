@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/observe"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/observe"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // pageRuns is how much of the history the status page reads for its

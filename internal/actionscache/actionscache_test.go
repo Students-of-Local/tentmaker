@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/repocache"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/repocache"
 )
 
 // fakeStore is a repo cache on a temp folder.

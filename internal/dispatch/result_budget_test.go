@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // cappedSource refuses a request whose body is over 1 MiB, as the mesh's

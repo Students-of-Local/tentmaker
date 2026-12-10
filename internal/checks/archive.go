@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/httpsafe"
+	"github.com/Students-of-Local/tentmaker/internal/httpsafe"
 )
 
 const (

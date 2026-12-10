@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/executor/joblog"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/executor/joblog"
 )
 
 var _ core.JobInspector = (*Executor)(nil)

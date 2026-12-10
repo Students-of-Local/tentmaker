@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // A 429 on every try is a rate limit with GitLab's reset, never the bare

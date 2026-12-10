@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/dispatch"
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/dispatch"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // sample is one parsed metric line.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // Fake is a core.PowerSource that returns State and Err. Other packages'

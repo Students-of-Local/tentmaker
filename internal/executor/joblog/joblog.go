@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // Files is where a job folder's logs live, in the order they are joined:

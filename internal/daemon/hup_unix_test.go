@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 // SIGHUP to this test process reloads the config, like systemctl reload.

@@ -3,8 +3,8 @@ package dispatch
 import (
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/checks"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/checks"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // A hosted image label names only the OS, so ubuntu-latest runs on any

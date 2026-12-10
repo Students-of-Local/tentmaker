@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // TestsHandler serves test results and failure answers. A Handler that

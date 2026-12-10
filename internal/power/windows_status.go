@@ -3,7 +3,7 @@ package power
 import (
 	"errors"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // fromSystemPowerStatus turns the fields of Windows' SYSTEM_POWER_STATUS

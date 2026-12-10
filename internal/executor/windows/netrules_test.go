@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 func TestFirewallScript(t *testing.T) {

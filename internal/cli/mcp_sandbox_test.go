@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // The controller refuses a timeout the tool should have refused, so a

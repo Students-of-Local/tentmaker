@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/buildcache"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/buildcache"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // bput PUTs body to the build cache path as job j and returns the status

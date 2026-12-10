@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/budget"
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/budget"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // Wake-on-LAN timing.

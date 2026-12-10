@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 const pytestReport = `<?xml version="1.0" encoding="utf-8"?>

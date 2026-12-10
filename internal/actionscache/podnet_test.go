@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 func newPodnetClient(t *testing.T, h *harness, asPodnet bool) *http.Client {

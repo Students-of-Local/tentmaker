@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/budget"
-	"github.com/baney75/tentmaker/internal/guards"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/budget"
+	"github.com/Students-of-Local/tentmaker/internal/guards"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 //go:embed page.tmpl

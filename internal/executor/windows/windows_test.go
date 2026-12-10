@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 const testSID = "S-1-5-21-1-2-3-1001"

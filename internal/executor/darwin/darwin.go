@@ -27,10 +27,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/mobile"
-	"github.com/baney75/tentmaker/internal/repocache"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/repocache"
 )
 
 // Name is the executor's name.

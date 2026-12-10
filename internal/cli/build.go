@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/mobile"
-	"github.com/baney75/tentmaker/internal/sandbox"
-	"github.com/baney75/tentmaker/internal/signing"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/signing"
 )
 
 const usageBuild = `tentmaker build apk|aab|ipa|ipad [PATH] [--out DIR] [--sign PROFILE] [--unsigned] [--export METHOD] [--device-family universal|iphone|ipad] [--scheme SCHEME] [--flavor FLAVOR] [--device PEER] [--dry-run] [--json]`

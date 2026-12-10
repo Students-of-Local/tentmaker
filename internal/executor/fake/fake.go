@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
 )
 
 // ErrResetWhileRunning is what Reset returns when a runner is still running.

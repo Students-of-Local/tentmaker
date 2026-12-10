@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/repocache"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/repocache"
 )
 
 func cachedSpec(name, kind, repo string) core.ExecSpec {

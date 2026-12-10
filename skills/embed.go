@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/baney75/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 //go:embed */SKILL.md

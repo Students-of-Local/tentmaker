@@ -10,7 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/signing"
+	"github.com/Students-of-Local/tentmaker/internal/signing"
 )
 
 const usageSigning = `tentmaker signing list [--json]

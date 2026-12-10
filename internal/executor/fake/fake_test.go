@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 var ctx = context.Background()

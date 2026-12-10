@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	fakeforge "github.com/baney75/tentmaker/internal/forge/fake"
-	"github.com/baney75/tentmaker/internal/forge/forgejo"
-	"github.com/baney75/tentmaker/internal/forge/github"
-	"github.com/baney75/tentmaker/internal/forge/gitlab"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
+	"github.com/Students-of-Local/tentmaker/internal/forge/forgejo"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/forge/gitlab"
 )
 
 // archiveVia is the fake forge with a real forge client's Archive, so the

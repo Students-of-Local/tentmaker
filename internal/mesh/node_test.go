@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
 // fakeTS is a Tailscale whose answers the test sets. WhoIs maps a remote

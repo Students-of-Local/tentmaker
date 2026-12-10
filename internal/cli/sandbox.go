@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/config"
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/config"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 const usageSandbox = `tentmaker sandbox create [--os linux|macos|windows] [--device D] [--cpus N] [--memory SIZE] [--ttl 30m] [--copy DIR] [--json]

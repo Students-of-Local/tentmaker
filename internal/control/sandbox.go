@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/core"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/core"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 // ClientHeader must be on every sandbox request. A web page can't send it

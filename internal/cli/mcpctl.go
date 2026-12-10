@@ -13,13 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/baney75/tentmaker/internal/control"
-	"github.com/baney75/tentmaker/internal/forge/github"
-	"github.com/baney75/tentmaker/internal/mcp"
-	"github.com/baney75/tentmaker/internal/mesh"
-	"github.com/baney75/tentmaker/internal/mobile"
-	"github.com/baney75/tentmaker/internal/runs"
-	"github.com/baney75/tentmaker/internal/sandbox"
+	"github.com/Students-of-Local/tentmaker/internal/control"
+	"github.com/Students-of-Local/tentmaker/internal/forge/github"
+	"github.com/Students-of-Local/tentmaker/internal/mcp"
+	"github.com/Students-of-Local/tentmaker/internal/mesh"
+	"github.com/Students-of-Local/tentmaker/internal/mobile"
+	"github.com/Students-of-Local/tentmaker/internal/runs"
+	"github.com/Students-of-Local/tentmaker/internal/sandbox"
 )
 
 // controller is the MCP Controller. Every tool calls the same functions

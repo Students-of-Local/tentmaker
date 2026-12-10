@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/baney75/tentmaker/internal/secrets"
+	"github.com/Students-of-Local/tentmaker/internal/secrets"
 )
 
 type memSecrets struct{ m map[string][]byte }
