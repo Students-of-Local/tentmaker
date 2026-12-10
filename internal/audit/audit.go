@@ -211,12 +211,12 @@ func readLimited(root *os.Root, rel string) ([]byte, bool) {
 }
 
 var (
-	reRunsOnHosted   = regexp.MustCompile(`^(ubuntu|macos|windows)-latest$`)
-	reContainerUser  = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
-	reXcodeBuild     = regexp.MustCompile(`\bxcodebuild\b`)
-	reXcodeNonBuild  = regexp.MustCompile(`\bxcodebuild\b[^\n]*(-exportArchive|-version|-showsdks|-list|-checkFirstLaunchStatus|-downloadPlatform)\b`)
-	reBrewInstall    = regexp.MustCompile(`\bbrew\s+install\b`)
-	reSwiftTest      = regexp.MustCompile(`\bswift\s+test\b`)
+	reRunsOnHosted  = regexp.MustCompile(`^(ubuntu|macos|windows)-latest$`)
+	reContainerUser = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
+	reXcodeBuild    = regexp.MustCompile(`\bxcodebuild\b`)
+	reXcodeNonBuild = regexp.MustCompile(`\bxcodebuild\b[^\n]*(-exportArchive|-version|-showsdks|-list|-checkFirstLaunchStatus|-downloadPlatform)\b`)
+	reBrewInstall   = regexp.MustCompile(`\bbrew\s+install\b`)
+	reSwiftTest     = regexp.MustCompile(`\bswift\s+test\b`)
 )
 
 func auditWorkflows(root *os.Root, rep *Report, add func(Finding)) {
