@@ -250,8 +250,7 @@ func (a *app) agentInfoData(ctx context.Context, dir string) agentInfoView {
 			"stdio":  "tentmaker mcp --root " + dir,
 		},
 	}
-	_, exists, err := a.loadConfig()
-	v.SetUp = err == nil && exists
+	v.SetUp = a.configExists()
 	platSet := map[string]bool{}
 	collect := func(st daemon.Status) {
 		if st.Worker == nil {
@@ -263,14 +262,12 @@ func (a *app) agentInfoData(ctx context.Context, dir string) agentInfoView {
 			}
 		}
 	}
-	if v.SetUp {
-		if st, err := a.statusData(ctx); err == nil {
-			v.Running, v.Profile = st.Service == "running", string(st.Decision.Profile)
-			if st.Worker != nil {
-				v.FreeSlots, v.RunningJobs = st.Worker.Slots.Free, len(st.Worker.Running)
-			}
-			collect(st)
+	if st, err := a.statusData(ctx); err == nil && st.Service != "not running" {
+		v.SetUp, v.Running, v.Profile = true, true, string(st.Decision.Profile)
+		if st.Worker != nil {
+			v.FreeSlots, v.RunningJobs = st.Worker.Slots.Free, len(st.Worker.Running)
 		}
+		collect(st)
 		if pv, err := a.poolData(ctx); err == nil {
 			v.PoolDevices = len(pv.Devices)
 			for _, d := range pv.Devices {

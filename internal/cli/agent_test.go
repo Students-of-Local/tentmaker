@@ -86,3 +86,23 @@ func TestAgentInfoAndSetupAutoDetect(t *testing.T) {
 		t.Fatalf("AgentContext(.) missing repo detection: %+v", got)
 	}
 }
+
+func TestAgentInfoNonRootUsesControlSocketWhenConfigUnreadable(t *testing.T) {
+	f := newFixture(t)
+	f.serveControl()
+	f.isRoot.Store(false)
+	// Point ConfigPath at a missing/unreadable file so loadConfig() fails;
+	// non-root agent info must still discover the live daemon via control API.
+	f.env.ConfigPath = filepath.Join(t.TempDir(), "unreadable.toml")
+	code := Run(f.env, []string{"agent", "info", "--json"})
+	if code != ExitOK {
+		t.Fatalf("agent info exit %d: %s %s", code, f.stdout.String(), f.stderr.String())
+	}
+	var info agentInfoView
+	if err := json.Unmarshal(f.stdout.Bytes(), &info); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !info.SetUp || !info.Running {
+		t.Fatalf("non-root agent info missed live daemon: %+v", info)
+	}
+}
