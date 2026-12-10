@@ -273,3 +273,63 @@ func TestEnsurePodcacheChecksLiveness(t *testing.T) {
 		t.Fatal("ensurePodcache returned false when PodcacheUnit came up")
 	}
 }
+
+// Reset recreates podnet afresh, so any leftover aardvark-dns or netns file
+// under /run/user/<uid> references a vanished bridge IP and makes aardvark-dns
+// fail with EADDRNOTAVAIL on every later container start. Cleaning those
+// directories must preserve podman.sock and never follow a symlink outside the
+// runtime dir.
+func TestResetClearsStalePodmanNetState(t *testing.T) {
+	t.Parallel()
+	v := resetEnv(t, "")
+	rt := v.e.runtimeDir(testUID)
+
+	staleFiles := []string{
+		filepath.Join(rt, "containers", "networks", "aardvark-dns", "github_network_stale"),
+		filepath.Join(rt, "containers", "networks", "aardvark-dns", "aardvark.pid"),
+		filepath.Join(rt, "containers-store", "networks", "aardvark-dns", "github_network_store"),
+		filepath.Join(rt, "netns", "netns-deadbeef"),
+	}
+	for _, p := range staleFiles {
+		must(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		must(t, os.WriteFile(p, []byte("10.89.1.1\n"), 0o644))
+	}
+	sock := filepath.Join(rt, "podman", "podman.sock")
+	must(t, os.MkdirAll(filepath.Dir(sock), 0o755))
+	must(t, os.WriteFile(sock, []byte("keep"), 0o600))
+
+	must(t, v.e.Reset(context.Background()))
+
+	for _, p := range staleFiles {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("stale file %s survived Reset (err=%v)", p, err)
+		}
+	}
+	if _, err := os.Stat(sock); err != nil {
+		t.Errorf("podman.sock was removed or broken by Reset: %v", err)
+	}
+}
+
+func TestCleanPodmanNetStateRefusesSymlinkEscape(t *testing.T) {
+	t.Parallel()
+	v := resetEnv(t, "")
+	rt := v.e.runtimeDir(testUID)
+
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "keep.txt")
+	must(t, os.WriteFile(victim, []byte("important"), 0o600))
+
+	netsDir := filepath.Join(rt, "containers", "networks")
+	must(t, os.MkdirAll(netsDir, 0o755))
+	link := filepath.Join(netsDir, "aardvark-dns")
+	must(t, os.Symlink(outside, link))
+
+	must(t, v.e.Reset(context.Background()))
+
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatalf("symlink escape deleted file outside runtime dir: %v", err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("malicious symlink %s survived Reset (err=%v)", link, err)
+	}
+}
