@@ -19,6 +19,7 @@
     $env:TENTMAKER_VERSION     = '0.1.0'     # a specific stable release
     $env:TENTMAKER_INSTALL_DIR = 'D:\Tools\Tentmaker'
     $env:TENTMAKER_NO_SETUP    = '1'         # only install the binary
+    $env:TENTMAKER_NO_ALIASES  = '1'         # do not create tm and tentm aliases
     $env:TENTMAKER_YES         = '1'         # run tentmaker setup --yes
     $env:TENTMAKER_SETUP_ARGS  = '--memory 4GiB --boost-memory 12GiB --repo owner/name'
     $env:TENTMAKER_JSON        = '1'         # for agents: one JSON line of output
@@ -48,6 +49,8 @@
   Administrator.
 .PARAMETER NoSetup
   Only install the binary.
+.PARAMETER NoAliases
+  Do not create tm.cmd and tentm.cmd short aliases.
 .PARAMETER Yes
   Run `tentmaker setup --yes` after installing, with -SetupArgs.
 .PARAMETER SetupArgs
@@ -66,6 +69,7 @@ function Install-Tentmaker {
         [string]$Version = $env:TENTMAKER_VERSION,
         [string]$InstallDir = $(if ($env:TENTMAKER_INSTALL_DIR) { $env:TENTMAKER_INSTALL_DIR } else { Join-Path $env:ProgramFiles 'Tentmaker' }),
         [switch]$NoSetup = $(@('1', 'true', 'yes') -contains "$env:TENTMAKER_NO_SETUP".ToLowerInvariant()),
+        [switch]$NoAliases = $(@('1', 'true', 'yes') -contains "$env:TENTMAKER_NO_ALIASES".ToLowerInvariant()),
         [switch]$Yes = $(@('1', 'true', 'yes') -contains "$env:TENTMAKER_YES".ToLowerInvariant()),
         [string[]]$SetupArgs = $(if ($env:TENTMAKER_SETUP_ARGS) { @($env:TENTMAKER_SETUP_ARGS -split '\s+' | Where-Object { $_ }) } else { @() }),
         [switch]$Json = $(@('1', 'true', 'yes') -contains "$env:TENTMAKER_JSON".ToLowerInvariant())
@@ -334,6 +338,49 @@ function Install-Tentmaker {
             throw
         }
         Say "installed $installedVersion to $target"
+
+        # Safe short command aliases (tm, tentm): never overwrite or shadow an existing command.
+        if (-not $NoAliases) {
+            $shimBody = "@`"%~dp0tentmaker.exe`" %*`r`n"
+            $linked = @()
+            foreach ($al in @('tm', 'tentm')) {
+                $shim = Join-Path $InstallDir "$al.cmd"
+                $existing = Get-Command $al -ErrorAction SilentlyContinue | Select-Object -First 1
+                $ours = $false
+                if ($existing) {
+                    $src = ''
+                    if ($existing.PSObject.Properties['Source']) { $src = "$($existing.Source)" }
+                    if ($src -and $src.Equals($shim, [StringComparison]::OrdinalIgnoreCase)) { $ours = $true }
+                }
+                if ($existing -and -not $ours) {
+                    Say "skipped '$al' alias (already provided by $($existing.Name))"
+                    continue
+                }
+                if (Test-Path -LiteralPath $shim) {
+                    $cur = [IO.File]::ReadAllText($shim)
+                    if ($cur -eq $shimBody) {
+                        $linked += $al
+                        continue
+                    }
+                    if ($cur -notmatch 'tentmaker\.exe') {
+                        Say "skipped '$al' alias ($shim already exists)"
+                        continue
+                    }
+                    Remove-Item -LiteralPath $shim -Force
+                }
+                [IO.File]::WriteAllText($shim, $shimBody, [Text.Encoding]::ASCII)
+                if ($lock) {
+                    $limits = @((Get-Acl -LiteralPath $shim).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-3-4' })
+                    if ($limits.Count -eq 0) {
+                        Remove-Item -LiteralPath $shim -Force -ErrorAction SilentlyContinue
+                        Fail "$shim did not inherit the OWNER RIGHTS entry from $InstallDir" "report it at $repoUrl/issues"
+                    }
+                    Icacls $shim '/setowner' '*S-1-5-32-544'
+                }
+                $linked += $al
+            }
+            if ($linked.Count -gt 0) { Say "linked short aliases: $($linked -join ', ')" }
+        }
 
         # PATH: machine-wide for a system install, this user's otherwise.
         $scope = if ($isAdmin) { 'Machine' } else { 'User' }

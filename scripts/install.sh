@@ -12,6 +12,7 @@
 #   --prefix DIR           install directory (default /usr/local/bin, or
 #                          ~/.local/bin when that isn't writable without root)
 #   --no-setup             only install the binary
+#   --no-aliases           do not link tm and tentm short aliases (env TENTMAKER_NO_ALIASES=1)
 #   --yes                  run `sudo tentmaker setup --yes` after installing,
 #                          with every argument after `--` passed through
 #   --json                 for agents: print exactly one JSON line on stdout,
@@ -76,6 +77,7 @@ usage: install.sh [--channel stable|dev] [--version X.Y.Z] [--prefix DIR]
   --prefix DIR           install directory (default /usr/local/bin, or
                          ~/.local/bin without root)
   --no-setup             only install the binary
+  --no-aliases           do not link tm and tentm short aliases
   --yes                  run 'sudo tentmaker setup --yes' with SETUP ARGS
   --json                 print exactly one JSON line on stdout (for agents)
   -h, --help             show this help
@@ -170,6 +172,35 @@ quote_args() {
 	done
 }
 
+# link_alias ALIAS DIR TARGET: link ALIAS -> tentmaker inside DIR only when it
+# will not overwrite or shadow an existing non-tentmaker command.
+link_alias() {
+	tm_al=$1
+	tm_dir=$2
+	tm_target=$3
+	tm_link="$tm_dir/$tm_al"
+	if [ -L "$tm_link" ]; then
+		tm_dest=$(readlink "$tm_link" 2>/dev/null) || tm_dest=""
+		if [ "$tm_dest" = "tentmaker" ] || [ "$tm_dest" = "$tm_target" ]; then
+			ln -sf tentmaker "$tm_link"
+			return 0
+		fi
+		say "skipped '$tm_al' alias ($tm_link points to $tm_dest)"
+		return 1
+	fi
+	if [ -e "$tm_link" ]; then
+		say "skipped '$tm_al' alias ($tm_link already exists)"
+		return 1
+	fi
+	tm_existing=$(command -v "$tm_al" 2>/dev/null) || tm_existing=""
+	if [ -n "$tm_existing" ]; then
+		say "skipped '$tm_al' alias (already provided by $tm_existing)"
+		return 1
+	fi
+	ln -s tentmaker "$tm_link"
+	return 0
+}
+
 # run_setup CMD...: run setup, setting tm_rc. With --json, setup's line is
 # captured and forwarded, and only a line that came back counts as its result.
 run_setup() {
@@ -192,6 +223,8 @@ main() {
 	prefix=""
 	run_setup=0
 	no_setup=0
+	no_aliases=0
+	case ${TENTMAKER_NO_ALIASES:-} in 1 | true | yes) no_aliases=1 ;; esac
 	while [ $# -gt 0 ]; do
 		case $1 in
 			--channel)
@@ -213,6 +246,7 @@ main() {
 				;;
 			--prefix=*) prefix=${1#*=}; shift ;;
 			--no-setup) no_setup=1; shift ;;
+			--no-aliases) no_aliases=1; shift ;;
 			--yes | -y) run_setup=1; shift ;;
 			--json) tm_json=1; shift ;;
 			-h | --help) usage; exit 0 ;;
@@ -314,6 +348,17 @@ main() {
 	mv -f "$staged" "$prefix/tentmaker"
 	bin="$prefix/tentmaker"
 	say "installed $installed_version to $bin"
+	if [ "$no_aliases" = 0 ]; then
+		tm_linked=""
+		for tm_al in tm tentm; do
+			if link_alias "$tm_al" "$prefix" "$bin"; then
+				tm_linked="${tm_linked:+$tm_linked, }$tm_al"
+			fi
+		done
+		if [ -n "$tm_linked" ]; then
+			say "linked short aliases: $tm_linked"
+		fi
+	fi
 	path_has "$prefix" || say "$prefix is not on your PATH; add it, or run $bin by its full path"
 
 	# Setup needs root. Use the full path: sudo's secure_path often lacks

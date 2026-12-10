@@ -59,7 +59,19 @@ try {
         & $installer -InstallDir $dir1 -NoSetup
         $v = & (Join-Path $dir1 'tentmaker.exe') version
         if ("$v".Trim() -eq $Expect) { Pass 'install by parameters' } else { Bad "installed version '$v', want '$Expect'" }
+        $vtm = & (Join-Path $dir1 'tm.cmd') version
+        $vtentm = & (Join-Path $dir1 'tentm.cmd') version
+        if ("$vtm".Trim() -eq $Expect -and "$vtentm".Trim() -eq $Expect) { Pass 'links tm.cmd and tentm.cmd short aliases' } else { Bad "aliases returned tm='$vtm' tentm='$vtentm'" }
     } catch { Bad "install by parameters threw: $_" }
+
+    # 1b. -NoAliases skips creating tm.cmd and tentm.cmd.
+    $dirNoAlias = Join-Path $work 'install-no-alias'
+    try {
+        & $installer -InstallDir $dirNoAlias -NoSetup -NoAliases
+        if (-not (Test-Path (Join-Path $dirNoAlias 'tm.cmd')) -and -not (Test-Path (Join-Path $dirNoAlias 'tentm.cmd'))) {
+            Pass '-NoAliases skips tm.cmd and tentm.cmd'
+        } else { Bad '-NoAliases still created alias shims' }
+    } catch { Bad "-NoAliases threw: $_" }
 
     # 2. Upgrade in place, dev channel.
     try {

@@ -394,6 +394,7 @@ Usage:
   tentmaker version
 
 Every command takes --json (one JSON object on stdout) and --help.
+Short aliases: tm, tentm (linked on install when no existing command uses those names).
 Exit codes: 0 ok, 1 failed, 2 usage error, 3 needs root/Administrator, 4 not set up yet.
 `
 
