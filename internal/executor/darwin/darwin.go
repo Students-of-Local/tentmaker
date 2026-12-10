@@ -242,14 +242,14 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 	if kind == "" {
 		kind = core.KindRunner
 	}
-	if kind != core.KindRunner && kind != core.KindCheck {
+	if kind != core.KindRunner && kind != core.KindCheck && kind != core.KindSandbox {
 		return fmt.Errorf("unknown job kind %q", trunc(kind, 20))
 	}
 	image := e.images()[spec.Platform.String()]
 	if image == "" || e.o.HostArch != "arm64" {
 		return fmt.Errorf("%s does not run %s here", Name, spec.Platform)
 	}
-	if len(spec.Grant.Secret) == 0 {
+	if kind != core.KindSandbox && len(spec.Grant.Secret) == 0 {
 		return errors.New("the grant has no secret")
 	}
 	if spec.Limits.MemoryBytes <= 0 || spec.Limits.CPUs <= 0 {
@@ -301,16 +301,19 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 			hasLocalRunner = true
 		}
 	}
-	if dir := e.claimCache(spec.Name, spec.Cache); dir != "" {
-		shareDirs = append(shareDirs, "tentmaker-cache:"+dir)
-		hasRepoCache = true
+	if kind != core.KindSandbox {
+		if dir := e.claimCache(spec.Name, spec.Cache); dir != "" {
+			shareDirs = append(shareDirs, "tentmaker-cache:"+dir)
+			hasRepoCache = true
+		}
 	}
 	life := maxDuration(spec.MaxDuration)
 	if stage, err := e.boot(ctx, j, image, spec.Limits, life, shareDirs); err != nil {
 		return fail(stage, err)
 	}
 	var c Cmd
-	if kind == core.KindCheck {
+	switch kind {
+	case core.KindCheck:
 		out := filepath.Join(e.outRoot(), spec.Name)
 		os.RemoveAll(out)
 		if err := os.MkdirAll(out, 0o700); err != nil {
@@ -327,7 +330,12 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 		}
 		c = e.tart(life, "exec", "-i", vm, guestBinary, "check-run", "--out", guestOut)
 		c.Stdin = bundle
-	} else {
+	case core.KindSandbox:
+		if _, err := e.t.Run(ctx, e.tart(30*time.Second, "exec", vm, "/bin/sh", "-c", "mkdir -p "+guestSandboxWork)); err != nil {
+			return fail("sandbox", fmt.Errorf("create sandbox work dir: %v", err))
+		}
+		c = e.tart(life, "exec", vm, "/bin/sh", "-c", fmt.Sprintf("sleep %d", int(life.Seconds())+60))
+	default:
 		c = e.tart(life, "exec", "-i", vm, "/bin/bash", "-c", runnerScript(e.runnerPinFor(spec.Platform.OS), spec.Platform.OS, spec.TestWorkers, hasLocalRunner, hasRepoCache))
 		c.Stdin = append(append([]byte(nil), spec.Grant.Secret...), '\n')
 	}
