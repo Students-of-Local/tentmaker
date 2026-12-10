@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -62,5 +63,26 @@ func TestAgentInfoAndSetupAutoDetect(t *testing.T) {
 	}
 	if !setup.Info.SkillsInstalled["claude"] || !setup.Info.SkillsInstalled["opencode"] {
 		t.Fatalf("expected skills installed for claude and opencode: %+v", setup.Info.SkillsInstalled)
+	}
+
+	// MCP AgentContext refuses paths outside --root and succeeds inside --root.
+	realRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{env: f.env, mcpRoot: realRepo}
+	ctl := controller{a: a}
+	if _, err := ctl.AgentContext(context.Background(), filepath.Dir(realRepo)); err == nil {
+		t.Fatal("AgentContext allowed parent path outside --root")
+	}
+	if _, err := ctl.AgentContext(context.Background(), "../escape"); err == nil {
+		t.Fatal("AgentContext allowed relative traversal outside --root")
+	}
+	got, err := ctl.AgentContext(context.Background(), ".")
+	if err != nil {
+		t.Fatalf("AgentContext(.): %v", err)
+	}
+	if got.(agentInfoView).Repo == nil || !got.(agentInfoView).Repo.HasIOS {
+		t.Fatalf("AgentContext(.) missing repo detection: %+v", got)
 	}
 }

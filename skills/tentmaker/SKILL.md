@@ -43,8 +43,7 @@ request already names the action:
 ## Steps
 
 ### 1. Check what is there
-`tentmaker version --json; tentmaker status --json`. Done when you know: not
-installed, not set up (exit 4), or running (exit 0, skip to step 5).
+`tm agent info --json` (or `tentmaker agent info --json`; MCP tool: `agent_context`). Works even before `setup`, returning version, `tm`/`tentm` aliases, device/pool platforms, mobile toolchains, signing profile names (zero secrets), detected repo stack, and the exact `next` command. Run `tm agent setup --json` to install bundled skills into all detected agent harnesses automatically.
 
 ### 2. Install the binary
 ```sh

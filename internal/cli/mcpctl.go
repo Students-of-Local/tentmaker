@@ -565,6 +565,14 @@ func (c controller) SandboxRemove(ctx context.Context, id string) (any, error) {
 	return v, mcpErr(err)
 }
 
+func (c controller) AgentContext(ctx context.Context, path string) (any, error) {
+	dir, err := underRoot(c.a.mcpRoot, path)
+	if err != nil {
+		return nil, err
+	}
+	return c.a.agentInfoData(ctx, dir), nil
+}
+
 func (c controller) ToolchainStatus(_ context.Context) (any, error) {
 	toolsDir, _ := c.a.toolsDir()
 	return mobile.Status(toolsDir), nil
