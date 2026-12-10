@@ -290,7 +290,7 @@ func TestStartRunner(t *testing.T) {
 	want := strings.Join([]string{
 		"tart clone " + ImageMacOS + " tentmaker-job-mac",
 		"tart set --memory 8192 --cpu 4 tentmaker-job-mac",
-		"tart run --no-graphics --net-softnet --net-softnet-allow=out proto udp @host port 53,out proto tcp @host port 53 --net-softnet-block=100.64.0.0/10,169.254.0.0/16,out @host tentmaker-job-mac",
+		"tart run --no-graphics --no-audio --no-clipboard --net-softnet --net-softnet-allow=out proto udp @host port 53,out proto tcp @host port 53 --net-softnet-block=100.64.0.0/10,169.254.0.0/16,out @host tentmaker-job-mac",
 		"tart exec tentmaker-job-mac true",
 	}, "\n")
 	if !strings.HasPrefix(got, want) {

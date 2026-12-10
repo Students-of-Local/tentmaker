@@ -3,6 +3,7 @@ package darwin
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/baney75/tentmaker/internal/core"
@@ -87,12 +88,41 @@ func (e *Executor) releaseCache(name string) {
 	}
 }
 
+// appleSpeedEnvBlock returns shell lines that cut common per-job stalls on
+// macOS guests (Homebrew auto-updates/cleanups, CocoaPods analytics, Fastlane
+// update checks) and pass the slot CPU cap to Xcode, even on cold runs.
+func appleSpeedEnvBlock(guestOS string, workers int) string {
+	if guestOS != "macos" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("export HOMEBREW_NO_AUTO_UPDATE=1\n")
+	b.WriteString("export HOMEBREW_NO_INSTALL_CLEANUP=1\n")
+	b.WriteString("export HOMEBREW_NO_ENV_HINTS=1\n")
+	b.WriteString("export COCOAPODS_DISABLE_STATS=1\n")
+	b.WriteString("export FASTLANE_SKIP_UPDATE_CHECK=1\n")
+	b.WriteString("export NSUnbufferedIO=YES\n")
+	b.WriteString("export SWIFT_DETERMINISTIC_HASHING=1\n")
+	if workers > 0 {
+		b.WriteString("export IDEBuildOperationMaxNumberOfConcurrentCompileTasks=")
+		b.WriteString(strconv.Itoa(workers))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // cacheEnvBlock returns shell lines that point mobile and general build
 // caches into the mounted VirtioFS repo cache when present inside the guest.
 func cacheEnvBlock(guestOS string) string {
 	root := "/mnt/shared/tentmaker-cache"
+	extra := ""
 	if guestOS == "macos" {
 		root = "/Volumes/My Shared Files/tentmaker-cache"
+		extra = `  export TENTMAKER_SPM_CLONED_PACKAGES="$TENTMAKER_CACHE_DIR/spm-checkouts"
+  export CLANG_MODULE_CACHE_PATH="$TENTMAKER_CACHE_DIR/clang-modules"
+  export SWIFTPM_MODULECACHE_OVERRIDE="$TENTMAKER_CACHE_DIR/clang-modules"
+  mkdir -p "$TENTMAKER_DERIVED_DATA" "$SWIFTPM_CACHE_PATH" "$TENTMAKER_SPM_CLONED_PACKAGES" "$CLANG_MODULE_CACHE_PATH" "$COCOAPODS_CACHE_DIR" "$HOMEBREW_CACHE" 2>/dev/null || true
+`
 	}
 	return `if [ -d "` + root + `" ]; then
   export TENTMAKER_CACHE_DIR="` + root + `"
@@ -112,7 +142,7 @@ func cacheEnvBlock(guestOS string) string {
   export PNPM_STORE_DIR="$TENTMAKER_CACHE_DIR/pnpm"
   export BUN_INSTALL_CACHE_DIR="$TENTMAKER_CACHE_DIR/bun"
   export XDG_CACHE_HOME="$TENTMAKER_CACHE_DIR/xdg"
-fi
+` + extra + `fi
 `
 }
 

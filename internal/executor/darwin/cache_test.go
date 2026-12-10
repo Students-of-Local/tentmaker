@@ -4,10 +4,14 @@ package darwin
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/baney75/tentmaker/internal/core"
+	"github.com/baney75/tentmaker/internal/mobile"
 )
 
 func TestDarwinRepoCacheExclusiveMountAndRelease(t *testing.T) {
@@ -29,9 +33,16 @@ func TestDarwinRepoCacheExclusiveMountAndRelease(t *testing.T) {
 	for _, want := range []string{
 		`TENTMAKER_DERIVED_DATA="$TENTMAKER_CACHE_DIR/derived-data"`,
 		`SWIFTPM_CACHE_PATH="$TENTMAKER_CACHE_DIR/swiftpm"`,
+		`TENTMAKER_SPM_CLONED_PACKAGES="$TENTMAKER_CACHE_DIR/spm-checkouts"`,
+		`CLANG_MODULE_CACHE_PATH="$TENTMAKER_CACHE_DIR/clang-modules"`,
+		`SWIFTPM_MODULECACHE_OVERRIDE="$TENTMAKER_CACHE_DIR/clang-modules"`,
 		`COCOAPODS_CACHE_DIR="$TENTMAKER_CACHE_DIR/cocoapods"`,
 		`GRADLE_USER_HOME="$TENTMAKER_CACHE_DIR/gradle"`,
 		`PUB_CACHE="$TENTMAKER_CACHE_DIR/pub"`,
+		`HOMEBREW_NO_AUTO_UPDATE=1`,
+		`COCOAPODS_DISABLE_STATS=1`,
+		`FASTLANE_SKIP_UPDATE_CHECK=1`,
+		`NSUnbufferedIO=YES`,
 	} {
 		if !strings.Contains(script1, want) {
 			t.Errorf("runner script lacks %q:\n%s", want, script1)
@@ -81,5 +92,57 @@ func TestDarwinRepoCacheDisabledWhenCacheMaxNegative(t *testing.T) {
 	v.e = New(v.o)
 	if v.e.CachesRepos() {
 		t.Fatal("expected CachesRepos() == false when CacheMax < 0")
+	}
+}
+
+func TestAppleSpeedEnvAlwaysSetOnMacOSColdRun(t *testing.T) {
+	sc := runnerScript(runnerPin("macos"), "macos", 6, false, false)
+	for _, want := range []string{
+		"export TENTMAKER_JOBS=6",
+		"export HOMEBREW_NO_AUTO_UPDATE=1",
+		"export HOMEBREW_NO_INSTALL_CLEANUP=1",
+		"export HOMEBREW_NO_ENV_HINTS=1",
+		"export COCOAPODS_DISABLE_STATS=1",
+		"export FASTLANE_SKIP_UPDATE_CHECK=1",
+		"export NSUnbufferedIO=YES",
+		"export SWIFT_DETERMINISTIC_HASHING=1",
+		"export IDEBuildOperationMaxNumberOfConcurrentCompileTasks=6",
+	} {
+		if !strings.Contains(sc, want) {
+			t.Errorf("cold macOS runner script missing %q:\n%s", want, sc)
+		}
+	}
+	linuxSc := runnerScript(runnerPin("linux"), "linux", 4, false, false)
+	if strings.Contains(linuxSc, "HOMEBREW_NO_AUTO_UPDATE") {
+		t.Errorf("linux runner script should not emit macOS speed env:\n%s", linuxSc)
+	}
+}
+
+func TestResolveImagePrefersLocalIOSBaseVMWhenPresent(t *testing.T) {
+	v := newTenv(t)
+	ctx := context.Background()
+	iosDir := mobile.IOSToolchainDir(filepath.Join(v.o.StateDir, "tools"))
+	must(t, os.MkdirAll(iosDir, 0o755))
+	b, err := json.Marshal(mobile.IOSMeta{
+		XcodeVersion: "16.2",
+		XcodeMajor:   "16",
+		BaseVMName:   "tmbase-ios-xcode-16",
+	})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(iosDir, "tentmaker-toolchain.json"), b, 0o644))
+
+	// Falls back to pinned ImageMacOS when tmbase-ios-xcode-16 is absent in Tart.
+	if got := v.e.resolveImage(ctx, core.Platform{OS: "macos", Arch: "arm64"}); got != ImageMacOS {
+		t.Fatalf("resolveImage without local VM = %q, want %q", got, ImageMacOS)
+	}
+
+	// Prefers tmbase-ios-xcode-16 once present in local Tart storage.
+	v.f.vms["tmbase-ios-xcode-16"] = true
+	if got := v.e.resolveImage(ctx, core.Platform{OS: "macos", Arch: "arm64"}); got != "tmbase-ios-xcode-16" {
+		t.Fatalf("resolveImage with local iOS base VM = %q, want tmbase-ios-xcode-16", got)
+	}
+	// Never overrides linux/arm64.
+	if got := v.e.resolveImage(ctx, core.Platform{OS: "linux", Arch: "arm64"}); got != ImageLinux {
+		t.Fatalf("resolveImage for linux/arm64 = %q, want %q", got, ImageLinux)
 	}
 }
