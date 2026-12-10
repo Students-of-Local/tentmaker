@@ -15,6 +15,7 @@ import (
 	"github.com/baney75/tentmaker/internal/guards"
 	"github.com/baney75/tentmaker/internal/mesh"
 	"github.com/baney75/tentmaker/internal/service"
+	"github.com/baney75/tentmaker/internal/signing"
 	"github.com/baney75/tentmaker/internal/update"
 )
 
@@ -111,6 +112,7 @@ func Doctor(ctx context.Context, in DoctorInput) Report {
 		{"disk", func(ctx context.Context) []Finding { return checkDisk(ctx, in) }},
 		{"version", func(ctx context.Context) []Finding { return checkVersion(ctx, in) }},
 		{"binary", func(context.Context) []Finding { return checkBinary(in) }},
+		{"signing", func(context.Context) []Finding { return checkSigning(in) }},
 	}
 	results := make([][]Finding, len(jobs))
 	var wg sync.WaitGroup
@@ -432,6 +434,30 @@ func checkVersion(ctx context.Context, in DoctorInput) []Finding {
 		f.What += ", up to date"
 	}
 	return []Finding{f}
+}
+
+func checkSigning(in DoctorInput) []Finding {
+	if in.Config.StateDir == "" {
+		return nil
+	}
+	now := time.Now
+	if in.Now != nil {
+		now = in.Now
+	}
+	exp, err := signing.NewStore(in.Config.StateDir, nil).ExpiringSoon(now(), 30*24*time.Hour)
+	if err != nil || len(exp) == 0 {
+		return nil
+	}
+	var out []Finding
+	for _, p := range exp {
+		out = append(out, Finding{
+			Check:  "signing",
+			Status: Warn,
+			What:   fmt.Sprintf("signing profile %s/%s expires %s", p.Platform, p.Name, p.ExpiresAt.Format("2006-01-02")),
+			Fix:    fmt.Sprintf("rotate with `sudo tentmaker signing add %s --name %s ...`", p.Platform, p.Name),
+		})
+	}
+	return out
 }
 
 // ProblemList turns the failing and warning findings into core.Problems.
