@@ -12,7 +12,7 @@ import (
 )
 
 const usageSkills = `tentmaker skills list [--json]
-tentmaker skills install [--agent claude|gemini|codex|cursor|all] [--dir DIR] [--skill NAME]... [--json]
+tentmaker skills install [--agent claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--skill NAME]... [--json]
 
 List or install Tentmaker's bundled agent skills (tentmaker, tentmaker-ci,
 cut-bs-tests, great-prs) offline from this binary. Needs no root.`
@@ -141,12 +141,15 @@ func agentSkillDirs(home, agent string) ([]string, error) {
 		return []string{filepath.Join(home, ".codex", "skills")}, nil
 	case "cursor":
 		return []string{filepath.Join(home, ".cursor", "skills")}, nil
+	case "opencode":
+		return []string{filepath.Join(home, ".config", "opencode", "skills")}, nil
 	case "all":
 		return []string{
 			filepath.Join(home, ".claude", "skills"),
 			filepath.Join(home, ".gemini", "config", "skills"),
 			filepath.Join(home, ".codex", "skills"),
 			filepath.Join(home, ".cursor", "skills"),
+			filepath.Join(home, ".config", "opencode", "skills"),
 		}, nil
 	default:
 		return nil, fmt.Errorf("unknown agent %q", agent)
