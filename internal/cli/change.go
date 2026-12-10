@@ -402,7 +402,7 @@ var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
 
 func validRepo(name string) error {
 	if !repoRe.MatchString(name) || strings.Contains(name, "..") {
-		return usage("write it as OWNER/NAME, like baney75/tentmaker", "%q is not a repository", name)
+		return usage("write it as OWNER/NAME, like Students-of-Local/tentmaker", "%q is not a repository", name)
 	}
 	return nil
 }

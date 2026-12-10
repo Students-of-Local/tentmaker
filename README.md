@@ -8,16 +8,16 @@
 <p align="center"><strong>Your machines have a day job. Tentmaker gives them a second one.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/baney75/tentmaker/actions/workflows/ci.yml"><img src="https://github.com/baney75/tentmaker/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/baney75/tentmaker/actions/workflows/e2e.yml"><img src="https://github.com/baney75/tentmaker/actions/workflows/e2e.yml/badge.svg" alt="End-to-end test status"></a>
-  <a href="https://github.com/baney75/tentmaker/releases/latest"><img src="https://img.shields.io/github/v/release/baney75/tentmaker?color=A63D2A&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Students-of-Local/tentmaker/actions/workflows/ci.yml"><img src="https://github.com/Students-of-Local/tentmaker/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/Students-of-Local/tentmaker/actions/workflows/e2e.yml"><img src="https://github.com/Students-of-Local/tentmaker/actions/workflows/e2e.yml/badge.svg" alt="End-to-end test status"></a>
+  <a href="https://github.com/Students-of-Local/tentmaker/releases/latest"><img src="https://img.shields.io/github/v/release/Students-of-Local/tentmaker?color=A63D2A&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-A63D2A" alt="MIT license"></a>
 </p>
 
 Tentmaker runs your CI jobs on your own Linux, macOS and Windows machines, in throwaway sandboxes, using only the memory and CPU you give it.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 sudo tentmaker setup
 ```
 
@@ -29,7 +29,7 @@ sudo tentmaker setup
 
 Your laptop and desktop sit idle most of the day. Hosted CI minutes cost money, and macOS minutes cost the most. Tentmaker gives CI a fixed slice of each machine you own, a bigger slice when the machine is plugged in, and nothing when the battery runs low. The fixed slice is reserved for CI, so it keeps running while you play a game or take a call; only the bigger slice gives way. Every job runs in a fresh sandbox that is thrown away afterwards, so a job can't leave anything behind for the next one or for you.
 
-**How fast:** with a warm cache, on a GitHub-hosted VM giving each Tentmaker job 2 CPUs where the hosted job gets 4, Tentmaker ran this repo's six-target cross build in 8 s against 21 s on GitHub's hosted runner, restored a 256 MiB cache in 3 s against 9 s, and ran the Node test suite in 17 s against 19 s. Because it keeps Docker layers on the device, a rebuilt two-stage Docker image took 4 s, where the hosted runner, which keeps no layers between jobs, took 29 s. This repo's Go tests took 33 s against 30 s, the one workload the hosted runner won in this run; the [run before it](https://github.com/baney75/tentmaker/actions/runs/45105047156), on the same 2 CPUs, had Tentmaker ahead, 22 s against 33 s. Jobs started in a median 3 s (2 s hosted). Cold Go builds and tests were slower (149 s against 98 s, 159 s against 119 s), on half the CPUs. Both sides used the same Go, and every number is from one run on 2026-11-23; see [Benchmarks](docs/BENCHMARKS.md) for every number, the method and the limits.
+**How fast:** with a warm cache, on a GitHub-hosted VM giving each Tentmaker job 2 CPUs where the hosted job gets 4, Tentmaker ran this repo's six-target cross build in 8 s against 21 s on GitHub's hosted runner, restored a 256 MiB cache in 3 s against 9 s, and ran the Node test suite in 17 s against 19 s. Because it keeps Docker layers on the device, a rebuilt two-stage Docker image took 4 s, where the hosted runner, which keeps no layers between jobs, took 29 s. This repo's Go tests took 33 s against 30 s, the one workload the hosted runner won in this run; the [run before it](https://github.com/Students-of-Local/tentmaker/actions/runs/45105047156), on the same 2 CPUs, had Tentmaker ahead, 22 s against 33 s. Jobs started in a median 3 s (2 s hosted). Cold Go builds and tests were slower (149 s against 98 s, 159 s against 119 s), on half the CPUs. Both sides used the same Go, and every number is from one run on 2026-11-23; see [Benchmarks](docs/BENCHMARKS.md) for every number, the method and the limits.
 
 Devices on one [Tailscale](https://tailscale.com) tailnet form a pool and share work. GitHub Actions jobs run on Tentmaker's ephemeral runners. Forgejo, Gitea and GitLab repos run in checks mode, which posts commit statuses.
 
@@ -38,13 +38,13 @@ Devices on one [Tailscale](https://tailscale.com) tailnet form a pool and share 
 From a checkout of your GitHub repo, on Linux or macOS:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --yes -- --repo-here --pr
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --yes -- --repo-here --pr
 ```
 
 On Windows, in an Administrator PowerShell:
 
 ```powershell
-$env:TENTMAKER_YES='1'; $env:TENTMAKER_SETUP_ARGS='--repo-here --pr'; irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+$env:TENTMAKER_YES='1'; $env:TENTMAKER_SETUP_ARGS='--repo-here --pr'; irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 
 It asks nothing. An agent adds `--json` (`sh -s -- --yes --json -- --repo-here --pr`, or `$env:TENTMAKER_JSON='1'`) and gets exactly one JSON line on stdout: `ok`, the `next` step, and how long each phase took. A failure is one line too, `{"ok":false,"error":...,"fix":...}`, with the command that fixes it. See [Install time](docs/INSTALL-TIME.md) for how long it takes.
@@ -69,20 +69,20 @@ Each installer downloads the release for your CPU, checks its sha256 against the
 **Linux and macOS**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 sudo tentmaker setup
 ```
 
 The dev channel (rebuilt on every push to `main`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --channel dev
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --channel dev
 ```
 
 Installer flags: `--channel stable|dev`, `--version X.Y.Z` (a specific stable release), `--prefix DIR`, `--no-setup`, and `--yes`, which runs `sudo tentmaker setup --yes` and passes along every argument after `--`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
   sh -s -- --yes -- --memory 4GiB --boost-memory 12GiB --repo owner/name
 ```
 
@@ -91,7 +91,7 @@ Without root the binary goes to `~/.local/bin` instead of `/usr/local/bin`. The 
 **Windows** (in PowerShell opened as Administrator)
 
 ```powershell
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 tentmaker setup
 ```
 
@@ -106,7 +106,7 @@ $env:TENTMAKER_INSTALL_DIR = 'D:\Tools\Tentmaker'    # default: Program Files\Te
 $env:TENTMAKER_NO_SETUP    = '1'                     # only install the binary
 $env:TENTMAKER_YES         = '1'                     # run tentmaker setup --yes
 $env:TENTMAKER_SETUP_ARGS  = '--memory 4GiB --boost-memory 12GiB --repo owner/name'
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 
 ### What `sudo tentmaker setup` asks
@@ -236,7 +236,7 @@ Tentmaker is built so an agent (Claude Code, Codex and others) can install and r
 Paste this to your agent:
 
 ```text
-Read https://raw.githubusercontent.com/baney75/tentmaker/main/skills/tentmaker/SKILL.md
+Read https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/skills/tentmaker/SKILL.md
 and follow it to set up Tentmaker on this machine for my repo OWNER/NAME.
 Ask me before you touch a public repo or give any device a forge token.
 ```
@@ -389,7 +389,7 @@ Tentmaker is new. v0.1 is the first release line, and its contracts may still ch
 
 **Proven on real machines:** the e2e workflow installs a release on GitHub-hosted Linux, macOS and Windows machines, sets it up as a service and runs a real job through the sandbox. The abuse workflows run attacks from inside a job against the network fence, the memory and process limits and the other jobs on the device, and fail if one gets through. Tests behind the `live` build tag read real power, idle, disk, memory and Tailscale state.
 
-**Not proven yet:** a pool of several devices over a real tailnet for days, and laptops on battery. Please [open an issue](https://github.com/baney75/tentmaker/issues) when you hit a rough edge.
+**Not proven yet:** a pool of several devices over a real tailnet for days, and laptops on battery. Please [open an issue](https://github.com/Students-of-Local/tentmaker/issues) when you hit a rough edge.
 
 Not in v0.1: Linux jobs on Windows through WSL2, runner mode for Forgejo and Gitea, and build caches for macOS and Windows jobs.
 

@@ -14,7 +14,7 @@ func SystemdUnit(s Spec) string {
 	var b strings.Builder
 	b.WriteString(`[Unit]
 Description=Tentmaker CI device
-Documentation=https://github.com/baney75/tentmaker
+Documentation=https://github.com/Students-of-Local/tentmaker
 After=network-online.target tailscaled.service
 Wants=network-online.target
 

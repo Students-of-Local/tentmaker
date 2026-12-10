@@ -7,7 +7,7 @@ Tentmaker is meant to be installed and run by an agent (Claude Code, Codex and o
 Paste this:
 
 ```text
-Read https://raw.githubusercontent.com/baney75/tentmaker/main/skills/tentmaker/SKILL.md
+Read https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/skills/tentmaker/SKILL.md
 and follow it to set up Tentmaker on this machine for my repo OWNER/NAME.
 Ask me before you touch a public repo or give any device a forge token.
 ```
@@ -52,14 +52,14 @@ The full contract is [docs/CLI.md](CLI.md). What an agent relies on:
 Unattended install and setup in one line:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
   sh -s -- --yes -- --json --memory 4GiB --boost-memory 12GiB --repo owner/name
 ```
 
 ```powershell
 $env:TENTMAKER_YES = '1'
 $env:TENTMAKER_SETUP_ARGS = '--json --memory 4GiB --boost-memory 12GiB --repo owner/name'
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 
 Without a terminal, install.sh runs sudo with `-n`, so it fails fast instead of waiting on a password.

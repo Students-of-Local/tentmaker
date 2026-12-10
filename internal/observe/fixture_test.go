@@ -27,7 +27,7 @@ func studio() Device {
 		Worker: &dispatch.WorkerStatus{
 			Device: "studio", Slots: dispatch.SlotStatus{Total: 4, Used: 2, Free: 2},
 			Running: []dispatch.RunningJob{
-				{Name: "tm-studio-7", Repo: "baney75/tentmaker", Job: "test (linux)", Started: now.Add(-3 * time.Minute)},
+				{Name: "tm-studio-7", Repo: "Students-of-Local/tentmaker", Job: "test (linux)", Started: now.Add(-3 * time.Minute)},
 				{Name: "tm-studio-8", Repo: "baney75/site", Job: "build", Started: now.Add(-40 * time.Second)},
 			},
 			Executors: []dispatch.ExecutorStatus{{Name: "linux-podman", Ready: true, MaxSlots: 4, InUse: 2}},
@@ -35,7 +35,7 @@ func studio() Device {
 		Broker: &dispatch.BrokerStatus{
 			Name: "studio",
 			Repos: []dispatch.RepoStatus{
-				{Forge: "github", Name: "baney75/tentmaker", Mode: "runner", Healthy: true, Queued: 3},
+				{Forge: "github", Name: "Students-of-Local/tentmaker", Mode: "runner", Healthy: true, Queued: 3},
 				{Forge: "github", Name: "baney75/site", Mode: "runner", Healthy: true},
 				{Forge: "gitlab", Name: "baney75/notes", Mode: "checks", Healthy: true, Pending: 1},
 			},
@@ -80,23 +80,23 @@ func fixtureRuns() []runs.Record {
 		}
 		return r
 	}
-	ok := rec("tm-studio-1", "studio", "baney75/tentmaker", "test (linux)", runs.Success, 70*time.Minute, 69*time.Minute+57*time.Second, 64*time.Minute)
+	ok := rec("tm-studio-1", "studio", "Students-of-Local/tentmaker", "test (linux)", runs.Success, 70*time.Minute, 69*time.Minute+57*time.Second, 64*time.Minute)
 	ok.RepoCache, ok.ContainerStore = core.CacheHit, core.CacheHit
 	cold := rec("tm-studio-2", "studio", "baney75/site", "build", runs.Success, 50*time.Minute, 49*time.Minute+48*time.Second, 46*time.Minute)
 	cold.RepoCache, cold.ContainerStore = core.CacheMiss, core.CacheMiss
-	fail := rec("tm-studio-3", "studio", "baney75/tentmaker", "lint", runs.Failure, 30*time.Minute, 29*time.Minute+58*time.Second, 27*time.Minute)
+	fail := rec("tm-studio-3", "studio", "Students-of-Local/tentmaker", "lint", runs.Failure, 30*time.Minute, 29*time.Minute+58*time.Second, 27*time.Minute)
 	fail.FailedStep, fail.RepoCache = "golangci-lint", core.CacheHit
-	slow := rec("tm-studio-4", "studio", "baney75/tentmaker", "test (windows)", runs.Cancelled, 20*time.Minute, 15*time.Minute, 12*time.Minute)
+	slow := rec("tm-studio-4", "studio", "Students-of-Local/tentmaker", "test (windows)", runs.Cancelled, 20*time.Minute, 15*time.Minute, 12*time.Minute)
 	slow.Note = "stopped: the budget went off"
 	// Ended before this daemon started: not counted.
-	old := rec("tm-studio-5", "studio", "baney75/tentmaker", "test (linux)", runs.Failure, 8*time.Hour, 8*time.Hour-time.Minute, 7*time.Hour)
+	old := rec("tm-studio-5", "studio", "Students-of-Local/tentmaker", "test (linux)", runs.Failure, 8*time.Hour, 8*time.Hour-time.Minute, 7*time.Hour)
 	// Still waiting for the forge's result: not counted yet.
 	pending := rec("tm-studio-6", "studio", "baney75/site", "deploy", runs.Unknown, 3*time.Minute, 2*time.Minute, 30*time.Second)
 	pending.LogSource = runs.LogRunnerDiag
 	// Ran on laptop: counts on laptop's metrics, not studio's.
 	lap := rec("tm-laptop-1", "laptop", "baney75/site", "e2e", runs.Failure, 90*time.Minute, 88*time.Minute, 80*time.Minute)
 	lap.FailedStep = "playwright test"
-	run1 := rec("tm-studio-7", "studio", "baney75/tentmaker", "test (linux)", runs.Running, 3*time.Minute+2*time.Second, 3*time.Minute, 0)
+	run1 := rec("tm-studio-7", "studio", "Students-of-Local/tentmaker", "test (linux)", runs.Running, 3*time.Minute+2*time.Second, 3*time.Minute, 0)
 	run2 := rec("tm-studio-8", "studio", "baney75/site", "build", runs.Running, 45*time.Second, 40*time.Second, 0)
 	run3 := rec("tm-laptop-2", "laptop", "baney75/notes", "check", runs.Running, 10*time.Minute, 9*time.Minute, 0)
 	run3.Kind, run3.Forge, run3.RunURL = core.KindCheck, "gitlab", "https://gitlab.com/baney75/notes/-/pipelines/77"

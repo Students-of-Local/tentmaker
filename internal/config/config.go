@@ -559,7 +559,7 @@ func Load(path string, totalMemory int64, cpus int) (Config, error) {
 // Save writes c to path atomically (temp file, fsync, rename), mode 0644.
 func Save(path string, c Config) error {
 	var buf bytes.Buffer
-	buf.WriteString("# Tentmaker device config. Docs: https://github.com/baney75/tentmaker/blob/main/docs/config.md\n")
+	buf.WriteString("# Tentmaker device config. Docs: https://github.com/Students-of-Local/tentmaker/blob/main/docs/config.md\n")
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}

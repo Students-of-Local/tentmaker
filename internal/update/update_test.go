@@ -518,7 +518,7 @@ func TestFromEnvUsesTheTestReleaseServer(t *testing.T) {
 	dev := &fakeRelease{TagName: "dev", Name: "0.0.1-scn.B", Prerelease: true,
 		Assets: []map[string]string{{"name": SumsName, "browser_download_url": "http://x/SHA256SUMS"}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/baney75/tentmaker/releases/tags/dev" {
+		if r.URL.Path != "/repos/Students-of-Local/tentmaker/releases/tags/dev" {
 			http.NotFound(w, r)
 			return
 		}
@@ -535,7 +535,7 @@ func TestFromEnvUsesTheTestReleaseServer(t *testing.T) {
 	if err != nil || !newer || rel.Version != "0.0.1-scn.B" {
 		t.Fatalf("got %+v newer=%v err=%v", rel, newer, err)
 	}
-	if def := FromEnv(func(string) string { return "" }); def.o.APIBase != "https://api.github.com" || def.o.Repo != "baney75/tentmaker" {
+	if def := FromEnv(func(string) string { return "" }); def.o.APIBase != "https://api.github.com" || def.o.Repo != "Students-of-Local/tentmaker" {
 		t.Fatalf("without the hook: %s %s", def.o.APIBase, def.o.Repo)
 	}
 }

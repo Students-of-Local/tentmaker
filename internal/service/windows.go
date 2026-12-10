@@ -33,7 +33,7 @@ func (m *winService) Install(ctx context.Context, s Spec) error {
 	if len(s.Env) > 0 {
 		return errors.New("a Windows service can't carry environment variables; use the default config path")
 	}
-	if err := m.o.SCM.Install(WindowsName, "Tentmaker", "Runs CI jobs in this machine's spare capacity. https://github.com/baney75/tentmaker", s.Binary, s.args()); err != nil {
+	if err := m.o.SCM.Install(WindowsName, "Tentmaker", "Runs CI jobs in this machine's spare capacity. https://github.com/Students-of-Local/tentmaker", s.Binary, s.args()); err != nil {
 		return err
 	}
 	if err := m.o.SCM.Stop(WindowsName); err != nil {

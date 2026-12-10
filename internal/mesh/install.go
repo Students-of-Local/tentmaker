@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	installURL    = "https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh"
-	installPS1URL = "https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1"
+	installURL    = "https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh"
+	installPS1URL = "https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1"
 	// installTimeout bounds the whole remote install (download, setup).
 	installTimeout = 15 * time.Minute
 )

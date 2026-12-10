@@ -256,7 +256,7 @@ The human output ends with `setup took N s`.
 The one line that takes a checkout from nothing to a pull request:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --yes -- --repo-here --pr
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --yes -- --repo-here --pr
 ```
 
 Running setup again is safe: it keeps existing values unless a flag overrides them.

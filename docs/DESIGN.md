@@ -1569,11 +1569,11 @@ and on failure the wait doubles up to 5 minutes with jitter. Every free text in 
 Install:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 curl -fsSL .../install.sh | sh -s -- --channel dev
 ```
 ```powershell
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 
 Then `sudo tentmaker setup` (wizard), or for agents:
