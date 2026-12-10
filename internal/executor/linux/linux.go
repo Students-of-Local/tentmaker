@@ -574,6 +574,13 @@ func (e *Executor) jobEnv(spec core.ExecSpec, uid int) []string {
 	if spec.Kind == core.KindCheck {
 		env = append(env, "TENTMAKER_TOOLS="+e.toolsDir())
 	}
+	if sdk := filepath.Join(e.toolsDir(), "android"); dirExists(filepath.Join(sdk, "platform-tools")) {
+		env = append(env,
+			"ANDROID_HOME="+sdk,
+			"ANDROID_SDK_ROOT="+sdk,
+			"TENTMAKER_ANDROID_SDK_READONLY=1",
+		)
+	}
 	if e.cacheSource(spec.Name) != "" {
 		env = overrideEnv(env, e.cacheEnv())
 	}
@@ -581,6 +588,11 @@ func (e *Executor) jobEnv(spec core.ExecSpec, uid int) []string {
 		env = overrideEnv(env, e.storeEnv())
 	}
 	return env
+}
+
+func dirExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
 
 // overrideEnv sets each KEY=value of over in env, replacing an earlier
