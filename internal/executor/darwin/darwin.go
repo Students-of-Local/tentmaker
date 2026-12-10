@@ -29,6 +29,7 @@ import (
 
 	"github.com/baney75/tentmaker/internal/config"
 	"github.com/baney75/tentmaker/internal/core"
+	"github.com/baney75/tentmaker/internal/repocache"
 )
 
 // Name is the executor's name.
@@ -90,6 +91,9 @@ type Options struct {
 	Tools Tools
 	Now   func() time.Time
 	Sleep func(time.Duration)
+	// CacheMax caps the per-repo caches under <CacheDir>/repos (config
+	// cache_max); 0 means repocache.DefaultMax, below 0 turns them off.
+	CacheMax int64
 	// Phase, when set, is called as Install starts each of its phases
 	// (setup times them). It must not block.
 	Phase func(name string)
@@ -108,12 +112,15 @@ func DefaultImages() map[string]string {
 
 // Executor is the macos-tart executor.
 type Executor struct {
-	o    Options
-	t    Tools
-	log  *slog.Logger
-	base string
-	mu   sync.Mutex
-	jobs map[string]*job
+	o            Options
+	t            Tools
+	log          *slog.Logger
+	base         string
+	cache        *repocache.Store
+	mu           sync.Mutex
+	jobs         map[string]*job
+	cacheHolders map[string]string         // repo key -> job name (exclusive :rw lock)
+	cacheRepos   map[string]core.CacheRepo // job name -> repo
 }
 
 type job struct {
@@ -167,7 +174,14 @@ func New(o Options) *Executor {
 	if o.Sleep == nil {
 		o.Sleep = time.Sleep
 	}
-	return &Executor{o: o, t: o.Tools, log: o.Log, base: base, jobs: map[string]*job{}}
+	e := &Executor{
+		o: o, t: o.Tools, log: o.Log, base: base,
+		jobs:         map[string]*job{},
+		cacheHolders: map[string]string{},
+		cacheRepos:   map[string]core.CacheRepo{},
+	}
+	e.initRepoCache()
+	return e
 }
 
 // Name implements core.Executor.
@@ -269,6 +283,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 
 	fail := func(stage string, err error) error {
 		deleted := e.destroy(context.WithoutCancel(ctx), j) == nil
+		e.releaseCache(spec.Name)
 		e.mu.Lock()
 		delete(e.jobs, spec.Name)
 		e.mu.Unlock()
@@ -279,11 +294,16 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 	}
 	var shareDirs []string
 	hasLocalRunner := false
+	hasRepoCache := false
 	if kind == core.KindRunner {
 		if dir := e.ensureRunnerArchive(ctx, spec.Platform.OS); dir != "" {
 			shareDirs = append(shareDirs, "tentmaker-runner:"+dir+":ro")
 			hasLocalRunner = true
 		}
+	}
+	if dir := e.claimCache(spec.Name, spec.Cache); dir != "" {
+		shareDirs = append(shareDirs, "tentmaker-cache:"+dir)
+		hasRepoCache = true
 	}
 	life := maxDuration(spec.MaxDuration)
 	if stage, err := e.boot(ctx, j, image, spec.Limits, life, shareDirs); err != nil {
@@ -308,7 +328,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 		c = e.tart(life, "exec", "-i", vm, guestBinary, "check-run", "--out", guestOut)
 		c.Stdin = bundle
 	} else {
-		c = e.tart(life, "exec", "-i", vm, "/bin/bash", "-c", runnerScript(e.runnerPinFor(spec.Platform.OS), spec.Platform.OS, spec.TestWorkers, hasLocalRunner))
+		c = e.tart(life, "exec", "-i", vm, "/bin/bash", "-c", runnerScript(e.runnerPinFor(spec.Platform.OS), spec.Platform.OS, spec.TestWorkers, hasLocalRunner, hasRepoCache))
 		c.Stdin = append(append([]byte(nil), spec.Grant.Secret...), '\n')
 	}
 	p, err := e.t.Spawn(c, filepath.Join(e.logDir(), "job-"+vm+".log"))
@@ -507,6 +527,7 @@ func (e *Executor) watch(j *job) {
 	if err := e.destroy(ctx, j); err != nil {
 		e.log.Error("VM not deleted", "executor", Name, "name", j.name, "vm", j.vm, "error", err.Error())
 	}
+	e.releaseCache(j.name)
 	e.mu.Lock()
 	j.ended = true
 	e.mu.Unlock()
@@ -765,7 +786,7 @@ func (e *Executor) CheckResult(ctx context.Context, name string) (core.CheckResu
 // arrives on stdin, one line. When localShare is true, the verified runner
 // tarball is mounted read-only via VirtioFS so the guest copies it at local
 // speed and falls back to curl only if absent.
-func runnerScript(pin RunnerPin, guestOS string, workers int, localShare bool) string {
+func runnerScript(pin RunnerPin, guestOS string, workers int, localShare, repoCache bool) string {
 	check := "sha256sum -c --quiet -"
 	shared := "/mnt/shared/tentmaker-runner/" + pin.filename()
 	if guestOS == "macos" {
@@ -775,6 +796,10 @@ func runnerScript(pin RunnerPin, guestOS string, workers int, localShare bool) s
 	w := ""
 	if workers > 0 {
 		w = "export TENTMAKER_JOBS=" + strconv.Itoa(workers) + "\n"
+	}
+	cacheBlock := ""
+	if repoCache {
+		cacheBlock = cacheEnvBlock(guestOS)
 	}
 	fetch := `curl -fsSL --retry 3 -o runner.tgz "` + pin.URL() + `"`
 	if localShare {
@@ -787,7 +812,7 @@ cd "$work"
 ` + fetch + `
 echo "` + pin.SHA256 + `  runner.tgz" | ` + check + `
 tar xzf runner.tgz && rm runner.tgz
-` + w + `[ "$(id -u)" != 0 ] || export RUNNER_ALLOW_RUNASROOT=1
+` + w + cacheBlock + `[ "$(id -u)" != 0 ] || export RUNNER_ALLOW_RUNASROOT=1
 export ACTIONS_RUNNER_INPUT_JITCONFIG="$cfg"
 unset cfg
 exec ./run.sh
