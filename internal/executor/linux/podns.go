@@ -2,7 +2,9 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,6 +99,9 @@ func (e *Executor) startPodman(ctx context.Context, uid, gid int, store string) 
 	}
 	e.stopPodnet(ctx)
 	// No podman process runs now.
+	if err := e.cleanPodmanNetState(uid); err != nil {
+		return err
+	}
 	if err := e.setStore(uid, store); err != nil {
 		return err
 	}
@@ -131,6 +136,71 @@ func (e *Executor) startPodman(ctx context.Context, uid, gid int, store string) 
 // stopPodnet stops podman's cache bridge, network namespace and uplink.
 func (e *Executor) stopPodnet(ctx context.Context) {
 	e.stopUnits(ctx, PodcacheUnit, PodnetUplinkUnit, PodnetUnit)
+}
+
+// cleanPodmanNetState clears stale aardvark-dns entries and orphaned netns
+// files under /run/user/<uid> right after stopPodnet tears down the previous
+// podman network namespace. Any leftover aardvark-dns file points at a
+// vanished bridge gateway IP and causes aardvark-dns to fail with
+// EADDRNOTAVAIL on every subsequent container start. Operations run through
+// os.OpenRoot so a runner-planted symlink cannot escape the runtime directory,
+// and only child entries are deleted so directory ownership stays with the
+// runner user.
+func (e *Executor) cleanPodmanNetState(uid int) error {
+	rt := e.runtimeDir(uid)
+	root, err := os.OpenRoot(rt)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	relDirs := []string{
+		"containers/networks/aardvark-dns",
+		"containers-store/networks/aardvark-dns",
+		"netns",
+	}
+	for _, rel := range relDirs {
+		info, err := root.Lstat(rel)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			// A symlinked parent component outside the root fails with
+			// path-escape error; remove the offending component if possible
+			// or surface unexpected errors.
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if !info.IsDir() {
+			continue
+		}
+		dir, err := root.Open(rel)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		entries, readErr := dir.ReadDir(-1)
+		_ = dir.Close()
+		if readErr != nil {
+			return readErr
+		}
+		for _, ent := range entries {
+			if err := root.RemoveAll(rel + "/" + ent.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // podcacheArgs builds the systemd-run argv for PodcacheUnit inside podnet.
