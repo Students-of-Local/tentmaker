@@ -37,15 +37,14 @@ type runsView struct {
 // runsData asks the service for the pool's history; without the service it
 // reads this device's history file.
 func (a *app) runsData(ctx context.Context, q runs.Query) (runsView, error) {
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return runsView{}, err
-	}
+	cl, cfg, cfgErr := a.readClient()
 	var ans runs.Answer
-	err = a.controlClient(cfg).Get(ctx, "/v1/runs?"+q.Values().Encode(), &ans)
+	err := cl.Get(ctx, "/v1/runs?"+q.Values().Encode(), &ans)
 	switch {
 	case err == nil:
 		return runsView{Service: "running", Records: nonNil(ans.Records), Queued: ans.Queued, Errors: ans.Errors}, nil
+	case cfgErr != nil:
+		return runsView{}, cfgErr
 	case errors.Is(err, control.ErrNotRunning):
 		st := a.localRuns(cfg)
 		v := runsView{Service: "not running", Records: nonNil(st.List(q))}
@@ -186,18 +185,17 @@ func (a *app) runLog(ctx context.Context, id string, max int64) (runs.LogAnswer,
 	if !runs.ValidID(id) {
 		return runs.LogAnswer{}, usage("tentmaker runs lists job ids, like tm-laptop-1a2b3c", "%q is not a job id", id)
 	}
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return runs.LogAnswer{}, err
-	}
+	cl, cfg, cfgErr := a.readClient()
 	var l runs.LogAnswer
-	err = a.controlClient(cfg).Get(ctx, fmt.Sprintf("/v1/runs/log?id=%s&max=%d", id, max), &l)
+	err := cl.Get(ctx, fmt.Sprintf("/v1/runs/log?id=%s&max=%d", id, max), &l)
 	var ce *control.Error
 	switch {
 	case err == nil:
 		return l, nil
 	case errors.As(err, &ce) && ce.Status == 404:
 		return l, fail("tentmaker runs lists the jobs the pool kept", "no device has job %s", id)
+	case cfgErr != nil:
+		return runs.LogAnswer{}, cfgErr
 	case errors.Is(err, control.ErrNotRunning):
 		data, lerr := a.localRuns(cfg).Log(id)
 		if errors.Is(lerr, core.ErrNotFound) {

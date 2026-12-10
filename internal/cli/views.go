@@ -64,14 +64,14 @@ func (a *app) cmdBare() (any, error) {
 
 // statusData asks the daemon, or computes what it can locally.
 func (a *app) statusData(ctx context.Context) (daemon.Status, error) {
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return daemon.Status{}, err
-	}
+	cl, cfg, cfgErr := a.readClient()
 	var st daemon.Status
-	err = a.controlClient(cfg).Get(ctx, "/v1/status", &st)
+	err := cl.Get(ctx, "/v1/status", &st)
 	if err == nil {
 		return st, nil
+	}
+	if cfgErr != nil {
+		return daemon.Status{}, cfgErr
 	}
 	return a.localStatus(ctx, cfg, err), nil
 }
@@ -293,14 +293,14 @@ type poolEntry struct {
 }
 
 func (a *app) poolData(ctx context.Context) (poolView, error) {
-	cfg, err := a.mustConfig()
-	if err != nil {
-		return poolView{}, err
-	}
+	cl, cfg, cfgErr := a.readClient()
 	var devs []mesh.DeviceStatus
-	err = a.controlClient(cfg).Get(ctx, "/v1/pool", &devs)
+	err := cl.Get(ctx, "/v1/pool", &devs)
 	if err == nil {
 		return poolView{Service: "running", Devices: devs}, nil
+	}
+	if cfgErr != nil {
+		return poolView{}, cfgErr
 	}
 	st := a.localStatus(ctx, cfg, err)
 	raw, _ := json.Marshal(st)
