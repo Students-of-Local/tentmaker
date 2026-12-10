@@ -379,7 +379,7 @@ var tools = []tool{
 			"edits files under .github/workflows in place. Review the report before writing, and commit the result yourself.",
 		Props: []prop{
 			{Name: "repo_path", Type: "string", Required: true, Description: "Absolute path of a local git checkout.", Check: nonEmpty},
-			{Name: "platform", Type: "string", Default: "linux", Description: "Target runner OS: linux, macos or windows.", Check: nonEmpty},
+			{Name: "platform", Type: "string", Default: "linux", Description: "Target runner OS: linux, macos, windows or all.", Check: nonEmpty},
 			{Name: "write", Type: "boolean", Default: false, Description: "Edit the files (true) or only report (false)."},
 		},
 		Destructive: true, Idempotent: true,

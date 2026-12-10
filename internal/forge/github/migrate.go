@@ -50,6 +50,9 @@ type MigrateOptions struct {
 	// plain label list, without the fork-safe expression. The broker still
 	// never runs a fork's job, so such jobs wait for a runner.
 	All bool
+	// IncludeSigning opts into migrating jobs that sign, release, deploy,
+	// or read secrets (for private pools building signed iOS/Android apps).
+	IncludeSigning bool
 }
 
 // Move is one runs-on that Migrate rewrote.
@@ -69,11 +72,31 @@ type MigrateResult struct {
 }
 
 // Migrate is MigrateWorkflow with options, and it also returns each
-// rewritten runs-on as a Move.
+// rewritten runs-on as a Move. Passing platform "all" migrates linux, macos
+// and windows jobs in one pass.
 func Migrate(src []byte, platform string, o MigrateOptions) (MigrateResult, error) {
+	if platform == "all" {
+		cur := src
+		var allReport []string
+		var allMoves []Move
+		changed := false
+		for _, p := range []string{"linux", "macos", "windows"} {
+			r, err := Migrate(cur, p, o)
+			if err != nil {
+				return MigrateResult{Out: src}, err
+			}
+			cur = r.Out
+			if r.Changed {
+				changed = true
+			}
+			allReport = append(allReport, r.Report...)
+			allMoves = append(allMoves, r.Moves...)
+		}
+		return MigrateResult{Out: cur, Report: allReport, Changed: changed, Moves: allMoves}, nil
+	}
 	spec, ok := platforms[platform]
 	if !ok {
-		return MigrateResult{Out: src}, fmt.Errorf("migrate: platform %q must be linux, macos or windows", platform)
+		return MigrateResult{Out: src}, fmt.Errorf("migrate: platform %q must be linux, macos, windows or all", platform)
 	}
 	text := string(src)
 	lines := splitLines(text)
@@ -159,7 +182,7 @@ func Migrate(src []byte, platform string, o MigrateOptions) (MigrateResult, erro
 					where, strings.TrimSpace(items[0]), spec.name, strings.Join(labels, ", ")))
 			case own.gui:
 				notes = append(notes, fmt.Sprintf("left %s: job '%s' launches a GUI app; the macOS VM is headless, so it stays on hosted runners", where, own.label))
-			case sensitiveWorkflow || own.sensitive:
+			case !o.IncludeSigning && (sensitiveWorkflow || own.sensitive):
 				notes = append(notes, fmt.Sprintf("left %s: job '%s' has %s matrix legs but deploys or holds credentials; it stays on hosted runners", where, own.label, spec.name))
 			case own.sudo:
 				notes = append(notes, fmt.Sprintf("left %s: job '%s' uses sudo, which Tentmaker's Linux sandbox doesn't have; it stays on hosted runners", where, own.label))
@@ -188,7 +211,7 @@ func Migrate(src []byte, platform string, o MigrateOptions) (MigrateResult, erro
 			case own.gui:
 				notes = append(notes, fmt.Sprintf("left %s: job '%s' launches a GUI app; the macOS VM is headless, so it stays on hosted runners", where, own.label))
 				keep()
-			case sensitiveWorkflow || own.sensitive:
+			case !o.IncludeSigning && (sensitiveWorkflow || own.sensitive):
 				notes = append(notes, fmt.Sprintf("left %s: job '%s' deploys or holds credentials (its name, an environment, a write permission or secrets); it stays on hosted runners", where, own.label))
 				keep()
 			case own.sudo:

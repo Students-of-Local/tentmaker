@@ -326,3 +326,48 @@ jobs:
 		t.Fatalf("a sudo step that never runs on Linux blocked the move:\n%s", out)
 	}
 }
+
+func TestMigrateAllPlatformsAndIncludeSigning(t *testing.T) {
+	src := `on: push
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./gradlew assembleRelease
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+  ios:
+    runs-on: macos-latest
+    steps:
+      - run: xcodebuild archive
+        env:
+          P12: ${{ secrets.IOS_P12 }}
+  win:
+    runs-on: windows-latest
+    steps:
+      - run: go test ./...
+`
+	// Default skips signing/secret jobs and migrates only win.
+	res, err := Migrate([]byte(src), "all", MigrateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Changed || len(res.Moves) != 1 || res.Moves[0].Job != "win" {
+		t.Fatalf("default all migrate: moves=%+v\n%s", res.Moves, res.Out)
+	}
+
+	// With IncludeSigning, all three OS jobs migrate in one pass.
+	res2, err := Migrate([]byte(src), "all", MigrateOptions{IncludeSigning: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res2.Changed || len(res2.Moves) != 3 {
+		t.Fatalf("include-signing all migrate: moves=%+v\n%s", res2.Moves, res2.Out)
+	}
+	out := string(res2.Out)
+	for _, want := range []string{`["self-hosted","tentmaker","linux"]`, `["self-hosted","tentmaker","macOS"]`, `["self-hosted","tentmaker","Windows"]`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("migrated workflow missing %s:\n%s", want, out)
+		}
+	}
+}
