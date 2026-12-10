@@ -706,7 +706,7 @@ func TestLogs(t *testing.T) {
 }
 
 func TestUpdateHealthAndRollback(t *testing.T) {
-	t.Parallel()
+	// Mutates package-level UpdateHealthWait; must not run in parallel.
 	f := newFixture(t)
 	f.setUp()
 	f.up.newer = true
