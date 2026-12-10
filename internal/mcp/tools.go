@@ -88,6 +88,22 @@ type AuditController interface {
 	AuditRepo(ctx context.Context, repoPath, base string, maxLines int) (any, error)
 }
 
+// MobileController is an optional Controller extension serving mobile toolchain,
+// signing metadata, and pool mobile build tools.
+type MobileController interface {
+	ToolchainStatus(ctx context.Context) (any, error)
+	SigningList(ctx context.Context) (any, error)
+	BuildMobile(ctx context.Context, target, path, outDir, signProfile, deviceFamily, scheme, flavor, device string, dryRun bool) (any, error)
+}
+
+func mobileCtl(c Controller) (MobileController, error) {
+	mc, ok := c.(MobileController)
+	if !ok {
+		return nil, fmt.Errorf("this tentmaker MCP server can't run mobile tools")
+	}
+	return mc, nil
+}
+
 func auditor(c Controller) (AuditController, error) {
 	ac, ok := c.(AuditController)
 	if !ok {
@@ -693,6 +709,52 @@ var tools = []tool{
 				return nil, err
 			}
 			return sc.SandboxRemove(ctx, a.str("id"))
+		},
+	},
+	{
+		Name: "toolchain_status", Title: "Mobile toolchain status",
+		Description: "Show installed Android SDK and iOS/iPadOS Xcode toolchains on this device.",
+		ReadOnly:    true, Idempotent: true,
+		run: func(ctx context.Context, c Controller, _ args) (any, error) {
+			mc, err := mobileCtl(c)
+			if err != nil {
+				return nil, err
+			}
+			return mc.ToolchainStatus(ctx)
+		},
+	},
+	{
+		Name: "signing_list", Title: "List signing profiles",
+		Description: "List configured iOS and Android signing profile metadata (never returns secrets).",
+		ReadOnly:    true, Idempotent: true,
+		run: func(ctx context.Context, c Controller, _ args) (any, error) {
+			mc, err := mobileCtl(c)
+			if err != nil {
+				return nil, err
+			}
+			return mc.SigningList(ctx)
+		},
+	},
+	{
+		Name: "build_mobile", Title: "Build APK, AAB, IPA or iPad app",
+		Description: "Build a mobile artifact (apk, aab, ipa, ipad) on a throwaway pool sandbox. Unsigned by default.",
+		Props: []prop{
+			{Name: "target", Type: "string", Required: true, Enum: []string{"apk", "aab", "ipa", "ipad"}, Description: "Artifact target."},
+			{Name: "path", Type: "string", Default: ".", Description: "Repository folder to build."},
+			{Name: "out", Type: "string", Default: "dist", Description: "Output folder under MCP --root."},
+			{Name: "sign", Type: "string", Description: "Optional named signing profile."},
+			{Name: "device_family", Type: "string", Enum: []string{"universal", "iphone", "ipad"}, Description: "iOS/iPadOS device family."},
+			{Name: "scheme", Type: "string", Description: "Optional Xcode scheme."},
+			{Name: "flavor", Type: "string", Description: "Optional Android Gradle flavor."},
+			{Name: "device", Type: "string", Description: "Optional pool device name."},
+			{Name: "dry_run", Type: "boolean", Description: "Return the build plan without running a sandbox."},
+		},
+		run: func(ctx context.Context, c Controller, a args) (any, error) {
+			mc, err := mobileCtl(c)
+			if err != nil {
+				return nil, err
+			}
+			return mc.BuildMobile(ctx, a.str("target"), a.str("path"), a.str("out"), a.str("sign"), a.str("device_family"), a.str("scheme"), a.str("flavor"), a.str("device"), a.flag("dry_run"))
 		},
 	},
 }

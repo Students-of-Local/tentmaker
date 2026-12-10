@@ -107,6 +107,9 @@ claude mcp add tentmaker -- tentmaker mcp --root /home/alice/src/myproject
 | `sandbox_cp` | in the sandbox, or under `--root` | Copy `from` to `to`; one of them is `ID:PATH`. Out of a sandbox, `to` must be a folder under the server's `--root` (a relative `to` starts there); any other path is refused after symlinks are resolved. |
 | `sandbox_ls` | no | Your sandboxes, with their size and when they expire. |
 | `sandbox_rm` | ends the sandbox | Remove a sandbox now. |
+| `toolchain_status` | no | Installed Android SDK and iOS/iPadOS Xcode toolchains and labels on this device. |
+| `signing_list` | no | Configured iOS and Android signing profile metadata (never returns secrets). |
+| `build_mobile` | runs a sandbox | Build `apk`, `aab`, `ipa`, or `ipad` on a pool sandbox (unsigned by default; outputs confined under `--root`). |
 
 Tools that change the device need the MCP server process to run as root or Administrator. Run as a normal user, they return an error saying so, and the read tools still work. For those changes, an agent can fall back to the CLI with `sudo`. The sandbox tools don't need root: they work for any account listed in `[sandbox] users` in the config (root and Administrator always may). Prefer that: run the server as your own account and add it to `[sandbox] users`.
 

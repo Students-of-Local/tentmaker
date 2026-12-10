@@ -344,6 +344,15 @@ sudo tentmaker setup --yes --channel dev    # keeps every other value
 sudo tentmaker update
 ```
 
+## Mobile builds (Android APK/AAB, iOS & iPadOS IPA)
+
+Tentmaker builds native Xcode/Gradle, Flutter, React Native, Expo, and Capacitor apps across your Tailscale pool with warm caches, isolated code signing, and zero Apple or Google Terms of Service violations:
+
+- **Android (`.apk`, `.aab`) on Linux:** `sudo tentmaker toolchain install android --accept-android-sdk-license` downloads Google's official `commandlinetools` from `dl.google.com` with SHA-1 verification, writes only the explicitly accepted base `android-sdk-license` hashes, and mounts the root-owned SDK read-only with persistent Gradle/Flutter caches.
+- **iOS & iPadOS (`.ipa`) on Apple silicon macOS:** `sudo tentmaker toolchain install ios --accept-xcode-license` runs only on genuine Apple silicon (`darwin/arm64`), verifies your signed `/Applications/Xcode.app` and `iphoneos` SDK, enforces Apple's 2-macOS-VM SLA limit, and builds a local `tmbase-ios-xcode-<major>` Tart VM from Apple's official IPSW with zero redistribution. Per-repo `DerivedData`, SwiftPM, CocoaPods, and Homebrew caches persist via VirtioFS with an exclusive writer lock.
+- **Easy zero-leak signing:** store named profiles in the host secret store (`sudo tentmaker signing add ios|android ... --secret-stdin`). Secrets never touch `config.toml`, argv, env, logs, or Gradle `signingConfigs`; Android signing runs post-build with `apksigner`/`jarsigner` via `0600` tmpfs password files, and iOS signing uses App Store Connect API keys or ephemeral keychains wiped on exit.
+- **CI workflows or direct pool builds:** generate cached workflows with `tentmaker init mobile --write` (or migrate multi-OS workflows with `tentmaker migrate --platform all`), or build directly on your pool with `tentmaker build apk|aab|ipa|ipad [PATH] [--sign PROFILE]`.
+
 ## Uninstall
 
 ```sh

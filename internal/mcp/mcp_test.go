@@ -258,7 +258,7 @@ func TestFullSession(t *testing.T) {
 	}
 	want := []string{"status", "pool", "doctor", "set_budget", "add_repo", "remove_repo", "pause", "resume", "migrate_workflows", "audit_repo",
 		"install_on_device", "update", "runs", "logs", "rerun", "stats", "wait_for_run", "tests", "flaky", "why_failed", "debug_exec",
-		"sandbox_create", "sandbox_exec", "sandbox_cp", "sandbox_ls", "sandbox_rm"}
+		"sandbox_create", "sandbox_exec", "sandbox_cp", "sandbox_ls", "sandbox_rm", "toolchain_status", "signing_list", "build_mobile"}
 	if len(list.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(list.Tools), len(want))
 	}
