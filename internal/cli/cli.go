@@ -307,6 +307,7 @@ func init() {
 		"status":       {"tentmaker status [--json] [--watch]", (*app).cmdStatus},
 		"pool":         {"tentmaker pool [--json]", (*app).cmdPool},
 		"budget":       {usageBudget, (*app).cmdBudget},
+		"config":       {usageConfig, (*app).cmdConfig},
 		"schedule":     {usageSchedule, (*app).cmdSchedule},
 		"repo":         {usageRepo, (*app).cmdRepo},
 		"connect":      {"tentmaker connect github|forgejo|gitlab [--url URL] [--token-stdin] [--json]", (*app).cmdConnect},
@@ -350,6 +351,7 @@ Usage:
   tentmaker pool                  every device in the pool
   tentmaker budget                the budget and the current decision
   tentmaker budget set [flags]    change the budget
+  tentmaker config list|get|set   inspect or change device settings
   tentmaker schedule list|add|remove
   tentmaker repo list|add|remove  repositories this device serves
   tentmaker connect github|forgejo|gitlab

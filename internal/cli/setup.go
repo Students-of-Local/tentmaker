@@ -33,6 +33,10 @@ missing value takes its default.
   --memory S             everyday memory, like 4GiB
   --boost-memory S       plugged-in memory, like 12GiB
   --cpus N --boost-cpus N
+  --job-memory S         memory per job, like 4GiB
+  --job-cpus N           CPUs per job, like 4
+  --cache-max S          cap on local repo caches, like 20GiB
+  --sandbox-user USER    allow local user to run sandboxes (repeatable)
   --on-battery everyday|off
   --repo OWNER/NAME      repeatable
   --repo-here            serve the repo whose git origin this folder is
@@ -60,6 +64,9 @@ type setupOpts struct {
 	device              string
 	memory, boostMemory string
 	cpus, boostCPUs     float64
+	jobMemory, cacheMax string
+	jobCPUs             float64
+	sandboxUsers        multi
 	onBattery           string
 	repos               multi
 	forge, forgeURL     string
@@ -152,6 +159,10 @@ func (a *app) cmdSetup(args []string) (any, error) {
 	f.StringVar(&o.boostMemory, "boost-memory", "", "boost memory")
 	f.Float64Var(&o.cpus, "cpus", 0, "everyday CPUs")
 	f.Float64Var(&o.boostCPUs, "boost-cpus", 0, "boost CPUs")
+	f.StringVar(&o.jobMemory, "job-memory", "", "memory per job")
+	f.Float64Var(&o.jobCPUs, "job-cpus", 0, "CPUs per job")
+	f.StringVar(&o.cacheMax, "cache-max", "", "cap on local repo caches")
+	f.Var(&o.sandboxUsers, "sandbox-user", "local user allowed to use sandboxes (repeatable)")
 	f.StringVar(&o.onBattery, "on-battery", "", "everyday or off")
 	f.Var(&o.repos, "repo", "OWNER/NAME (repeatable)")
 	f.StringVar(&o.forge, "forge", "github", "github, forgejo or gitlab")
@@ -384,7 +395,12 @@ func (a *app) checkSetupFlags(f *flags, o *setupOpts) error {
 	if checksOnly(o.forge) && o.mode != "checks" {
 		return usage("use --mode checks", "%s repos run in checks mode", o.forge)
 	}
-	for _, s := range []struct{ flag, v string }{{"--memory", o.memory}, {"--boost-memory", o.boostMemory}} {
+	for _, s := range []struct{ flag, v string }{
+		{"--memory", o.memory},
+		{"--boost-memory", o.boostMemory},
+		{"--job-memory", o.jobMemory},
+		{"--cache-max", o.cacheMax},
+	} {
 		if s.v == "" {
 			continue
 		}
@@ -392,7 +408,7 @@ func (a *app) checkSetupFlags(f *flags, o *setupOpts) error {
 			return usage("write it like 8GiB", "%s %q is not a memory size", s.flag, s.v)
 		}
 	}
-	if o.cpus < 0 || o.boostCPUs < 0 {
+	if o.cpus < 0 || o.boostCPUs < 0 || o.jobCPUs < 0 {
 		return usage("use a positive number of CPUs", "CPUs can't be negative")
 	}
 	switch o.onBattery {
@@ -452,6 +468,31 @@ func (a *app) applySetupFlags(f *flags, o setupOpts, cfg *config.Config) error {
 	}
 	if o.boostCPUs > 0 {
 		cfg.Budget.Boost.CPUs = o.boostCPUs
+	}
+	if o.jobMemory != "" {
+		cfg.Job.Memory, _ = config.ParseSize(o.jobMemory)
+	}
+	if o.jobCPUs > 0 {
+		cfg.Job.CPUs = o.jobCPUs
+	}
+	if o.cacheMax != "" {
+		cfg.CacheMax, _ = config.ParseSize(o.cacheMax)
+	}
+	for _, u := range o.sandboxUsers {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
+		seen := false
+		for _, cur := range cfg.Sandbox.Users {
+			if cur == u {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			cfg.Sandbox.Users = append(cfg.Sandbox.Users, u)
+		}
 	}
 	if o.onBattery != "" {
 		cfg.Budget.OnBattery = o.onBattery
