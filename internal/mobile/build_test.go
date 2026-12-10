@@ -26,15 +26,15 @@ func TestPlanBuildAndroidIOSIPadAndStacks(t *testing.T) {
 		t.Fatalf("PlanBuild aab = %+v, %v", aab, err)
 	}
 
-	// iPad target forces TARGETED_DEVICE_FAMILY=2 and runs pod install for React Native.
+	// iPad target forces TARGETED_DEVICE_FAMILY=2, runs pod install for React Native, and uses fast parallel/cached xcodebuild flags.
 	ipad, err := PlanBuild(proj, BuildRequest{Target: "ipad"})
-	if err != nil || ipad.TargetOS != "macos" || ipad.DeviceFamily != "ipad" || !strings.Contains(ipad.BuildScript, "pod install") || !strings.Contains(ipad.BuildScript, "TARGETED_DEVICE_FAMILY=2") {
+	if err != nil || ipad.TargetOS != "macos" || ipad.DeviceFamily != "ipad" || !strings.Contains(ipad.BuildScript, "pod install") || !strings.Contains(ipad.BuildScript, "TARGETED_DEVICE_FAMILY=2") || !strings.Contains(ipad.BuildScript, "-clonedSourcePackagesDirPath") || !strings.Contains(ipad.BuildScript, "-parallelizeTargets") {
 		t.Fatalf("PlanBuild ipad = %+v, %v", ipad, err)
 	}
 
-	// P12 signing uses stdin `security -i`, never argv passwords, and installs `<UUID>.mobileprovision`.
+	// P12 signing uses stdin `security -i`, never argv passwords, installs `<UUID>.mobileprovision`, and never uses shared cache env vars.
 	p12, err := PlanBuild(proj, BuildRequest{Target: "ipa", SignMode: "p12"})
-	if err != nil || p12.UseBuildCache || p12.UnsignedArtifact != ".tentmaker-build/App.xcarchive" {
+	if err != nil || p12.UseBuildCache || p12.UnsignedArtifact != ".tentmaker-build/App.xcarchive" || strings.Contains(p12.BuildScript, "TENTMAKER_SPM_CLONED_PACKAGES") {
 		t.Fatalf("PlanBuild p12 = %+v, %v", p12, err)
 	}
 	if !strings.Contains(p12.SignScript, "security -i <") || !strings.Contains(p12.SignScript, "$UUID.mobileprovision") || strings.Contains(p12.SignScript, "security create-keychain -p") {

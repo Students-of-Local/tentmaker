@@ -21,6 +21,8 @@ type Project struct {
 	Stack        string `json:"stack"`
 	HasAndroid   bool   `json:"has_android"`
 	HasIOS       bool   `json:"has_ios"`
+	HasMacOS     bool   `json:"has_macos,omitempty"`
+	HasSwiftPM   bool   `json:"has_swiftpm,omitempty"`
 	AndroidDir   string `json:"android_dir,omitempty"`
 	IOSDir       string `json:"ios_dir,omitempty"`
 	IOSWorkspace string `json:"ios_workspace,omitempty"`
@@ -79,10 +81,17 @@ func Detect(dir string) Project {
 			break
 		}
 	}
-	if !p.HasIOS && hasFile("Package.swift") {
-		if b, err := os.ReadFile(filepath.Join(dir, "Package.swift")); err == nil && strings.Contains(string(b), ".iOS(") {
-			p.HasIOS = true
-			p.IOSDir = "."
+	if hasFile("Package.swift") {
+		p.HasSwiftPM = true
+		if b, err := os.ReadFile(filepath.Join(dir, "Package.swift")); err == nil {
+			txt := string(b)
+			if !p.HasIOS && strings.Contains(txt, ".iOS(") {
+				p.HasIOS = true
+				p.IOSDir = "."
+			}
+			if strings.Contains(txt, ".macOS(") || !strings.Contains(txt, ".iOS(") {
+				p.HasMacOS = true
+			}
 		}
 	}
 	if p.Stack == StackExpo {

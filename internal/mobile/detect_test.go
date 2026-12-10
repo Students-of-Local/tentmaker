@@ -44,4 +44,33 @@ func TestDetectStacksAndGenerateWorkflows(t *testing.T) {
 	if ep := Detect(ex); ep.Stack != StackExpo || !ep.HasAndroid || !ep.HasIOS {
 		t.Fatalf("Detect(expo) = %+v", ep)
 	}
+
+	// Fast Apple CI flags and concurrency/timeout in generated iOS workflow.
+	for _, want := range []string{
+		"concurrency:",
+		"timeout-minutes: 30",
+		"-parallelizeTargets",
+		`-jobs "${TENTMAKER_JOBS:-4}"`,
+		`-clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}"`,
+		`CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-build/clang-modules}"`,
+	} {
+		if !strings.Contains(wfs[1].Content, want) {
+			t.Errorf("ios workflow missing fast Apple CI setting %q:\n%s", want, wfs[1].Content)
+		}
+	}
+
+	// SwiftPM macOS repo generates parallel Apple CI workflow.
+	spm := t.TempDir()
+	_ = os.WriteFile(filepath.Join(spm, "Package.swift"), []byte("// swift-tools-version: 6.0\nlet pkg = Package(name: \"FastTool\", platforms: [.macOS(.v14)])\n"), 0o644)
+	sp := Detect(spm)
+	if !sp.HasSwiftPM || !sp.HasMacOS || sp.HasIOS {
+		t.Fatalf("Detect(swiftpm) = %+v", sp)
+	}
+	sw, err := GenerateWorkflows(sp, WorkflowOpts{})
+	if err != nil || len(sw) != 1 || sw[0].Path != ".github/workflows/tentmaker-apple.yml" {
+		t.Fatalf("GenerateWorkflows(swiftpm) = %+v, %v", sw, err)
+	}
+	if !strings.Contains(sw[0].Content, `swift test --parallel --num-workers "${TENTMAKER_JOBS:-4}"`) {
+		t.Fatalf("swiftpm workflow missing parallel test command:\n%s", sw[0].Content)
+	}
 }
