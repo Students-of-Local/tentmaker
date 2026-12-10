@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/baney75/tentmaker/internal/mobile"
 )
 
 const fakeOID = "0123456789abcdef0123456789abcdef01234567"
@@ -410,5 +412,59 @@ jobs:
 	}
 	if !rep.Ready || rep.Summary.Total != 0 {
 		t.Fatalf("expected zero findings on Go string fixtures and reusable caller job, got %+v", rep.Findings)
+	}
+}
+
+func TestAuditAppleCISpeedRulesAndGeneratedWorkflowsClean(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, dir, ".github/workflows/slow-apple.yml", `name: Slow Apple
+on: [push]
+jobs:
+  ios:
+    timeout-minutes: 30
+    runs-on: macos-15
+    steps:
+      - run: brew install swiftlint
+      - run: xcodebuild archive -scheme App -archivePath build/App.xcarchive
+      - run: swift test
+`)
+	rep, err := Run(context.Background(), Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"ci.apple-xcode-uncached",
+		"ci.apple-xcode-serial",
+		"ci.apple-brew-autoupdate",
+		"ci.apple-swift-serial",
+	} {
+		if !hasRule(rep, want) {
+			t.Errorf("expected rule %s in findings: %+v", want, rep.Findings)
+		}
+	}
+
+	// Generated mobile and SwiftPM workflows must pass audit with zero findings.
+	cleanDir := t.TempDir()
+	wfs, err := mobile.GenerateWorkflows(mobile.Project{
+		Stack: mobile.StackNative, HasAndroid: true, HasIOS: true,
+		AndroidDir: "android", IOSWorkspace: "ios/App.xcworkspace", Scheme: "App",
+	}, mobile.WorkflowOpts{SignMode: "p12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spmWFs, err := mobile.GenerateWorkflows(mobile.Project{Stack: mobile.StackNative, HasSwiftPM: true, HasMacOS: true}, mobile.WorkflowOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wf := range append(wfs, spmWFs...) {
+		writeFile(t, cleanDir, wf.Path, wf.Content)
+	}
+	cleanRep, err := Run(context.Background(), Options{Dir: cleanDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanRep.Summary.Total != 0 {
+		t.Fatalf("expected zero audit findings on generated workflows, got %+v", cleanRep.Findings)
 	}
 }

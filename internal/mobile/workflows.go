@@ -49,7 +49,30 @@ func GenerateWorkflows(p Project, o WorkflowOpts) ([]GeneratedFile, error) {
 			Content: renderIOSWorkflow(p, family, signMode),
 		})
 	}
+	if p.HasSwiftPM && !p.HasIOS {
+		out = append(out, GeneratedFile{
+			Path:    ".github/workflows/tentmaker-apple.yml",
+			Content: renderSwiftPMWorkflow(),
+		})
+	}
 	return out, nil
+}
+
+func renderSwiftPMWorkflow() string {
+	return `name: Apple SwiftPM (Tentmaker)
+on: [push, pull_request, workflow_dispatch]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    timeout-minutes: 20
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-15' || fromJSON('["self-hosted","tentmaker","macOS","ARM64"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test Swift package in parallel
+        run: swift test --parallel --num-workers "${TENTMAKER_JOBS:-4}"
+`
 }
 
 func renderAndroidWorkflow(p Project, signed bool) string {
@@ -74,6 +97,7 @@ func renderAndroidWorkflow(p Project, signed bool) string {
 		signJob = `
   sign:
     needs: build
+    timeout-minutes: 15
     if: github.event_name != 'pull_request'
     runs-on: [self-hosted, tentmaker, linux, android]
     steps:
@@ -105,8 +129,12 @@ func renderAndroidWorkflow(p Project, signed bool) string {
 	}
 	return fmt.Sprintf(`name: Android (Tentmaker)
 on: [push, pull_request, workflow_dispatch]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
+    timeout-minutes: 30
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux","android"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -131,7 +159,8 @@ func renderIOSWorkflow(p Project, family, signMode string) string {
 	if p.IOSWorkspace != "" {
 		target = "-workspace " + wfQuote(p.IOSWorkspace)
 	}
-	archiveLines := fmt.Sprintf(`xcodebuild archive %s -scheme %s -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, target, wfQuote(scheme), devFam)
+	xcodeSpeedFlags := `-parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}" CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-build/clang-modules}"`
+	archiveLines := fmt.Sprintf(`xcodebuild archive %s -scheme %s -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, target, wfQuote(scheme), devFam, xcodeSpeedFlags)
 	switch p.Stack {
 	case StackFlutter:
 		archiveLines = "flutter pub get && flutter build ios --release --no-codesign\n          " + archiveLines
@@ -141,7 +170,7 @@ func renderIOSWorkflow(p Project, family, signMode string) string {
 		archiveLines = fmt.Sprintf(`npm ci && npx expo prebuild --platform ios --no-install && (cd ios && pod install)
           WS="$(find ios -maxdepth 1 -name '*.xcworkspace' ! -name 'project.xcworkspace' | head -n 1)"
           SCH="$(basename "$WS" .xcworkspace)"
-          xcodebuild archive -workspace "$WS" -scheme "$SCH" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, devFam)
+          xcodebuild archive -workspace "$WS" -scheme "$SCH" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, devFam, xcodeSpeedFlags)
 	case StackCapacitor:
 		archiveLines = "npm ci && npm run build && npx cap sync ios\n          " + archiveLines
 	}
@@ -149,8 +178,12 @@ func renderIOSWorkflow(p Project, family, signMode string) string {
 	if signMode == "unsigned" {
 		return fmt.Sprintf(`name: iOS & iPadOS (Tentmaker)
 on: [push, pull_request, workflow_dispatch]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
+    timeout-minutes: 30
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-15' || fromJSON('["self-hosted","tentmaker","macOS","ARM64","ios"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -206,8 +239,12 @@ jobs:
 	}
 	return fmt.Sprintf(`name: iOS & iPadOS (Tentmaker)
 on: [push, pull_request, workflow_dispatch]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
+    timeout-minutes: 30
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-15' || fromJSON('["self-hosted","tentmaker","macOS","ARM64","ios"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -221,6 +258,7 @@ jobs:
           path: build/App.xcarchive
   sign:
     needs: build
+    timeout-minutes: 15
     if: github.event_name != 'pull_request'
     runs-on: [self-hosted, tentmaker, macOS, ARM64, ios]
     steps:

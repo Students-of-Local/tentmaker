@@ -181,11 +181,11 @@ func planIOSBuild(p Project, req BuildRequest, target string) (BuildPlan, error)
 		}
 	}
 	signed := req.SignMode == "api-key" || req.SignMode == "p12"
-	derivedFlag := `-derivedDataPath "${TENTMAKER_DERIVED_DATA:-.tentmaker-build/DerivedData}"`
+	xcodeFlags := `-parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -derivedDataPath "${TENTMAKER_DERIVED_DATA:-.tentmaker-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-.tentmaker-build/spm-checkouts}" CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-.tentmaker-build/clang-modules}"`
 	if signed {
-		derivedFlag = "-derivedDataPath .tentmaker-build/DerivedData"
+		xcodeFlags = `-parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -derivedDataPath .tentmaker-build/DerivedData -clonedSourcePackagesDirPath .tentmaker-build/spm-checkouts CLANG_MODULE_CACHE_PATH=.tentmaker-build/clang-modules`
 	}
-	archiveCmd := fmt.Sprintf(`xcodebuild archive %s -scheme %s -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath .tentmaker-build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, container, shQuote(scheme), devFam, derivedFlag)
+	archiveCmd := fmt.Sprintf(`xcodebuild archive %s -scheme %s -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath .tentmaker-build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, container, shQuote(scheme), devFam, xcodeFlags)
 	switch p.Stack {
 	case StackFlutter:
 		archiveCmd = "flutter pub get && flutter build ios --release --no-codesign\n" + archiveCmd
@@ -195,7 +195,7 @@ func planIOSBuild(p Project, req BuildRequest, target string) (BuildPlan, error)
 		archiveCmd = fmt.Sprintf(`npm ci && npx expo prebuild --platform ios --no-install && (cd ios && pod install)
 WS="$(find ios -maxdepth 1 -name '*.xcworkspace' ! -name 'project.xcworkspace' | head -n 1)"
 SCH="$(basename "$WS" .xcworkspace)"
-xcodebuild archive -workspace "$WS" -scheme "$SCH" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath .tentmaker-build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, devFam, derivedFlag)
+xcodebuild archive -workspace "$WS" -scheme "$SCH" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' TARGETED_DEVICE_FAMILY=%s %s -archivePath .tentmaker-build/App.xcarchive CODE_SIGNING_ALLOWED=NO`, devFam, xcodeFlags)
 	case StackCapacitor:
 		archiveCmd = "npm ci && npm run build && npx cap sync ios\n" + archiveCmd
 	}

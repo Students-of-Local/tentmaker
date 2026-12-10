@@ -211,8 +211,12 @@ func readLimited(root *os.Root, rel string) ([]byte, bool) {
 }
 
 var (
-	reRunsOnHosted  = regexp.MustCompile(`^(ubuntu|macos|windows)-latest$`)
-	reContainerUser = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
+	reRunsOnHosted   = regexp.MustCompile(`^(ubuntu|macos|windows)-latest$`)
+	reContainerUser  = regexp.MustCompile(`(--user|-u)(\s+|=)["']?1000\b`)
+	reXcodeBuild     = regexp.MustCompile(`\bxcodebuild\b`)
+	reXcodeNonBuild  = regexp.MustCompile(`\bxcodebuild\b[^\n]*(-exportArchive|-version|-showsdks|-list|-checkFirstLaunchStatus|-downloadPlatform)\b`)
+	reBrewInstall    = regexp.MustCompile(`\bbrew\s+install\b`)
+	reSwiftTest      = regexp.MustCompile(`\bswift\s+test\b`)
 )
 
 func auditWorkflows(root *os.Root, rep *Report, add func(Finding)) {
@@ -322,6 +326,7 @@ func auditWorkflowFile(rel string, data []byte, add func(Finding)) {
 		})
 	}
 
+	wfEnvHasBrewNoAuto := envHasKey(yamlMapVal(root, "env"), "HOMEBREW_NO_AUTO_UPDATE")
 	jobsNode := yamlMapVal(root, "jobs")
 	if jobsNode == nil || jobsNode.Kind != yaml.MappingNode {
 		return
@@ -375,6 +380,8 @@ func auditWorkflowFile(rel string, data []byte, add func(Finding)) {
 				Fix:      "for private repos, run `tentmaker migrate` to move eligible jobs onto your Tentmaker pool",
 			})
 		}
+
+		auditAppleJobSteps(rel, jobName, jobNode, usesTM, wfEnvHasBrewNoAuto, add)
 
 		contNode := yamlMapVal(jobNode, "container")
 		if contNode == nil {
@@ -432,6 +439,75 @@ func auditWorkflowFile(rel string, data []byte, add func(Finding)) {
 				Line:     contLine,
 				Message:  fmt.Sprintf("container job %q omits --init in container.options", jobName),
 				Fix:      "add --init to container.options so zombie child processes are reaped",
+			})
+		}
+	}
+}
+
+func envHasKey(envNode *yaml.Node, key string) bool {
+	return yamlMapVal(envNode, key) != nil
+}
+
+func auditAppleJobSteps(rel, jobName string, jobNode *yaml.Node, usesTM, wfNoAuto bool, add func(Finding)) {
+	stepsNode := yamlMapVal(jobNode, "steps")
+	if stepsNode == nil || stepsNode.Kind != yaml.SequenceNode {
+		return
+	}
+	jobNoAuto := wfNoAuto || envHasKey(yamlMapVal(jobNode, "env"), "HOMEBREW_NO_AUTO_UPDATE")
+	for _, step := range stepsNode.Content {
+		if step.Kind != yaml.MappingNode {
+			continue
+		}
+		runNode := yamlMapVal(step, "run")
+		if runNode == nil || runNode.Kind != yaml.ScalarNode {
+			continue
+		}
+		script := runNode.Value
+		line := runNode.Line
+		if reXcodeBuild.MatchString(script) && !reXcodeNonBuild.MatchString(script) {
+			if !strings.Contains(script, "-derivedDataPath") || !strings.Contains(script, "-clonedSourcePackagesDirPath") {
+				add(Finding{
+					Category: "ci",
+					Severity: "medium",
+					Rule:     "ci.apple-xcode-uncached",
+					File:     rel,
+					Line:     line,
+					Message:  fmt.Sprintf("job %q runs xcodebuild without -derivedDataPath and -clonedSourcePackagesDirPath", jobName),
+					Fix:      `pass -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}" so Xcode and SwiftPM reuse the VirtioFS repo cache`,
+				})
+			}
+			if !strings.Contains(script, "-jobs") && !strings.Contains(script, "-parallelizeTargets") {
+				add(Finding{
+					Category: "ci",
+					Severity: "low",
+					Rule:     "ci.apple-xcode-serial",
+					File:     rel,
+					Line:     line,
+					Message:  fmt.Sprintf("job %q runs xcodebuild without -parallelizeTargets or -jobs", jobName),
+					Fix:      `pass -parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" to match the slot CPU budget`,
+				})
+			}
+		}
+		if !usesTM && reBrewInstall.MatchString(script) && !jobNoAuto && !envHasKey(yamlMapVal(step, "env"), "HOMEBREW_NO_AUTO_UPDATE") && !strings.Contains(script, "HOMEBREW_NO_AUTO_UPDATE") {
+			add(Finding{
+				Category: "ci",
+				Severity: "medium",
+				Rule:     "ci.apple-brew-autoupdate",
+				File:     rel,
+				Line:     line,
+				Message:  fmt.Sprintf("job %q runs brew install without HOMEBREW_NO_AUTO_UPDATE=1", jobName),
+				Fix:      "set HOMEBREW_NO_AUTO_UPDATE=1 (or run on Tentmaker macOS runners, which set it automatically)",
+			})
+		}
+		if reSwiftTest.MatchString(script) && !strings.Contains(script, "--parallel") {
+			add(Finding{
+				Category: "ci",
+				Severity: "low",
+				Rule:     "ci.apple-swift-serial",
+				File:     rel,
+				Line:     line,
+				Message:  fmt.Sprintf("job %q runs swift test without --parallel", jobName),
+				Fix:      `use swift test --parallel --num-workers "${TENTMAKER_JOBS:-4}"`,
 			})
 		}
 	}
