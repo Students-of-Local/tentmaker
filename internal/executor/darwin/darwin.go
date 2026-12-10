@@ -29,6 +29,7 @@ import (
 
 	"github.com/baney75/tentmaker/internal/config"
 	"github.com/baney75/tentmaker/internal/core"
+	"github.com/baney75/tentmaker/internal/mobile"
 	"github.com/baney75/tentmaker/internal/repocache"
 )
 
@@ -231,6 +232,31 @@ func (e *Executor) vmName(name string) (string, error) {
 	return e.o.Prefix + name, nil
 }
 
+// resolveImage picks the base VM image for p. On macos/arm64, if a local
+// Apple-SLA Xcode base VM (tmbase-ios-xcode-<major>) built by
+// `tentmaker toolchain install ios` is present in Tart, prefer it for fast
+// APFS CoW clones with Xcode already warm.
+func (e *Executor) resolveImage(ctx context.Context, p core.Platform) string {
+	img := e.images()[p.String()]
+	if img == "" || p.String() != "macos/arm64" {
+		return img
+	}
+	meta := mobile.ProbeIOS(filepath.Join(e.o.StateDir, "tools"))
+	if meta == nil || !strings.HasPrefix(meta.BaseVMName, mobile.IOSBaseVMPrefix) {
+		return img
+	}
+	vms, err := e.localVMs(ctx)
+	if err != nil {
+		return img
+	}
+	for _, vm := range vms {
+		if vm == meta.BaseVMName {
+			return meta.BaseVMName
+		}
+	}
+	return img
+}
+
 // Start implements core.Executor. It boots the VM and starts the job, and
 // returns once the job process runs. A boot failure returns *ErrBoot.
 func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
@@ -245,7 +271,7 @@ func (e *Executor) Start(ctx context.Context, spec core.ExecSpec) error {
 	if kind != core.KindRunner && kind != core.KindCheck && kind != core.KindSandbox {
 		return fmt.Errorf("unknown job kind %q", trunc(kind, 20))
 	}
-	image := e.images()[spec.Platform.String()]
+	image := e.resolveImage(ctx, spec.Platform)
 	if image == "" || e.o.HostArch != "arm64" {
 		return fmt.Errorf("%s does not run %s here", Name, spec.Platform)
 	}
@@ -480,7 +506,7 @@ func (e *Executor) boot(ctx context.Context, j *job, image string, l core.Resour
 	if _, err := e.t.Run(ctx, e.tart(time.Minute, "set", "--memory", strconv.FormatInt(mib, 10), "--cpu", strconv.FormatInt(cpus, 10), j.vm)); err != nil {
 		return "set", err
 	}
-	runArgs := []string{"run", "--no-graphics", "--net-softnet",
+	runArgs := []string{"run", "--no-graphics", "--no-audio", "--no-clipboard", "--net-softnet",
 		"--net-softnet-allow=" + SoftnetAllow, "--net-softnet-block=" + SoftnetBlock}
 	for _, d := range shareDirs {
 		runArgs = append(runArgs, "--dir="+d)
@@ -805,6 +831,7 @@ func runnerScript(pin RunnerPin, guestOS string, workers int, localShare, repoCa
 	if workers > 0 {
 		w = "export TENTMAKER_JOBS=" + strconv.Itoa(workers) + "\n"
 	}
+	appleBlock := appleSpeedEnvBlock(guestOS, workers)
 	cacheBlock := ""
 	if repoCache {
 		cacheBlock = cacheEnvBlock(guestOS)
@@ -820,7 +847,7 @@ cd "$work"
 ` + fetch + `
 echo "` + pin.SHA256 + `  runner.tgz" | ` + check + `
 tar xzf runner.tgz && rm runner.tgz
-` + w + cacheBlock + `[ "$(id -u)" != 0 ] || export RUNNER_ALLOW_RUNASROOT=1
+` + w + appleBlock + cacheBlock + `[ "$(id -u)" != 0 ] || export RUNNER_ALLOW_RUNASROOT=1
 export ACTIONS_RUNNER_INPUT_JITCONFIG="$cfg"
 unset cfg
 exec ./run.sh
