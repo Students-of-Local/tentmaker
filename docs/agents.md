@@ -12,10 +12,17 @@ and follow it to set up Tentmaker on this machine for my repo OWNER/NAME.
 Ask me before you touch a public repo or give any device a forge token.
 ```
 
-To keep all four Tentmaker skills around offline (Claude Code, Gemini/Antigravity, Codex, or Cursor), install them straight from the binary:
+To onboard an agent in one command (auto-detects Claude Code, Gemini/Antigravity, Codex, Cursor, and OpenCode, installs all four bundled skills offline, and prints MCP commands):
 
 ```sh
-tentmaker skills install --agent claude   # or gemini, codex, cursor, all
+tm agent setup --json          # or tentmaker agent setup --json
+tm agent info --json           # single-call device, pool, toolchain, signing & repo snapshot
+```
+
+Or install skills for a specific harness:
+
+```sh
+tentmaker skills install --agent claude   # or gemini, codex, cursor, opencode, all
 ```
 
 Four bundled skills live in `skills/` and ship inside the binary:
@@ -80,7 +87,8 @@ claude mcp add tentmaker -- tentmaker mcp --root /home/alice/src/myproject
 
 | Tool | Changes the device | What it does |
 | --- | --- | --- |
-| `status` | no | This device's profile and why, free slots, running jobs, power, guards, version. Call it first. |
+| `agent_context` | no | Single-call agent orientation: version, `tm`/`tentm` aliases, setup/running state, pool platforms, toolchains, signing metadata (zero secrets), detected repo stack, MCP commands, and next step. Call this first. |
+| `status` | no | This device's profile and why, free slots, running jobs, power, guards, version. |
 | `pool` | no | Every device in the pool with its budget, slots, jobs, version and broker role. |
 | `doctor` | no | Every health check, each problem with its fix. |
 | `set_budget` | yes | Change `everyday_memory`, `boost_memory`, `everyday_cpus`, `boost_cpus`. |

@@ -79,7 +79,9 @@ The dev channel (rebuilt on every push to `main`):
 curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --channel dev
 ```
 
-Installer flags: `--channel stable|dev`, `--version X.Y.Z` (a specific stable release), `--prefix DIR`, `--no-setup`, and `--yes`, which runs `sudo tentmaker setup --yes` and passes along every argument after `--`:
+Installer flags: `--channel stable|dev`, `--version X.Y.Z` (a specific stable release), `--prefix DIR`, `--no-setup`, `--no-aliases`, and `--yes`, which runs `sudo tentmaker setup --yes` and passes along every argument after `--`:
+
+Short aliases `tm` and `tentm` are linked next to `tentmaker` automatically on Linux, macOS, and Windows whenever no existing command already owns those names (opt out with `--no-aliases` / `-NoAliases` or `TENTMAKER_NO_ALIASES=1`). For coding agents, run `tm agent setup --json` to auto-detect installed harnesses and install bundled skills, or `tm agent info --json` for a single-call capability snapshot.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |

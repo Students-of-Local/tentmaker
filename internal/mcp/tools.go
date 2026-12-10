@@ -88,6 +88,19 @@ type AuditController interface {
 	AuditRepo(ctx context.Context, repoPath, base string, maxLines int) (any, error)
 }
 
+// AgentController is an optional Controller extension serving agent_context.
+type AgentController interface {
+	AgentContext(ctx context.Context, path string) (any, error)
+}
+
+func agentCtl(c Controller) (AgentController, error) {
+	ac, ok := c.(AgentController)
+	if !ok {
+		return nil, fmt.Errorf("this tentmaker MCP server can't run agent_context")
+	}
+	return ac, nil
+}
+
 // MobileController is an optional Controller extension serving mobile toolchain,
 // signing metadata, and pool mobile build tools.
 type MobileController interface {
@@ -755,6 +768,24 @@ var tools = []tool{
 				return nil, err
 			}
 			return mc.BuildMobile(ctx, a.str("target"), a.str("path"), a.str("out"), a.str("sign"), a.str("device_family"), a.str("scheme"), a.str("flavor"), a.str("device"), a.flag("dry_run"))
+		},
+	},
+	{
+		Name:  "agent_context",
+		Title: "Agent context",
+		Description: "Return a single-call orientation snapshot for coding agents: version, CLI aliases (tentmaker/tm/tentm), " +
+			"setup/running state, pool platforms, installed mobile toolchains, signing profile names (zero secrets), " +
+			"detected repo stack, MCP setup commands, and the single recommended next step. Read-only.",
+		ReadOnly: true, Idempotent: true,
+		Props: []prop{
+			{Name: "path", Type: "string", Default: ".", Description: "Repository folder under MCP --root to inspect."},
+		},
+		run: func(ctx context.Context, c Controller, a args) (any, error) {
+			ac, err := agentCtl(c)
+			if err != nil {
+				return nil, err
+			}
+			return ac.AgentContext(ctx, a.str("path"))
 		},
 	},
 }

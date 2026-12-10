@@ -82,8 +82,12 @@ tentmaker sandbox cp LOCAL ID:FOLDER | ID:PATH LOCAL_FOLDER
 tentmaker sandbox ls
 tentmaker sandbox rm ID...
 tentmaker mcp                     Stdio MCP server for agents (internal/mcp over a Controller).
+tentmaker agent info [--path DIR] [--json]
+                                  Single-call orientation snapshot for coding agents (works before setup).
+tentmaker agent setup [--agent auto|claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--json]
+                                  Auto-detect agent harnesses, install bundled skills offline, and print MCP commands.
 tentmaker skills list [--json]    List bundled agent skills (tentmaker, tentmaker-ci, cut-bs-tests, great-prs).
-tentmaker skills install [--agent claude|gemini|codex|cursor|all] [--dir DIR] [--skill NAME]... [--json]
+tentmaker skills install [--agent claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--skill NAME]... [--json]
                                   Install bundled agent skills offline from this binary.
 tentmaker version [--json]        --json prints {"version": "X", "os": "...", "arch": "...", "channel": "..."}.
 tentmaker daemon                  Run by the service. Not for people.
