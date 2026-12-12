@@ -1736,9 +1736,11 @@ func New(o Options) *Notifier                 // Run, JobEnded, Test, Counts, En
   conclusion and failed step; its first 5 failing tests with a 300 byte message and the first 8
   lines of detail (and a count of the rest); 10 lines before and 20 after the first log line
   that looks like an error (`##[error]`, `--- FAIL`, `panic:`, `FAIL`, `Error:`, `npm ERR!`,
-  `error:`, a non-zero exit code), with the forge's timestamps cut, or the last 30 lines when no
-  line does; and whether it looks flaky: the same job passed on the same commit, or a failing
-  test is flaky by the rules above. Everything is redacted. With a repo and sha or run id it
+  `error:`, a non-zero exit code, Go and TypeScript compiler diagnostics, file locations with
+  `error:` or `fatal error:`, pytest `FAILED` test ids and `npm error`), with the forge's
+  timestamps and ANSI colors cut, or the last 30 lines when no line does. It also says whether
+  the job looks flaky. The same job passed on the same commit, or a failing test is flaky by
+  the rules above. Everything is redacted. With a repo and sha or run id it
   explains the newest failed run of them; its flaky history is the pool's last 14 days of that
   repo.
 - Alerts run on the device that ran the job, and on the broker for a peer's job whose forge
