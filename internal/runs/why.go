@@ -63,11 +63,11 @@ type WhyAnswer struct {
 // test output do not move the excerpt away from the failure.
 var errorLine = regexp.MustCompile(
 	`##\[error\]|^\s*--- FAIL|^panic: |^FAIL\s|(^|\s)Error: |npm ERR!|^error(\[E\d+\])?: |Process completed with exit code [1-9]` +
-		`|^\S+\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
-		`|^FAILED \S+\.py::|^npm error `)
+		`|^\S.*\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
+		`|^FAILED .+\.py::|^npm error `)
 
 // Go's -m flag reports optimizer decisions at the same locations as errors.
-var goOptimization = regexp.MustCompile(`^\S+\.go:\d+:\d+: (can inline |cannot inline |inlining call to |moved to heap: |.* (does not escape|escapes to heap)($|:))`)
+var goOptimization = regexp.MustCompile(`^\S.*\.go:\d+:\d+: (can inline |cannot inline |inlining call to |leaking param( content)?: |moved to heap: |.* (does not escape|escapes to heap)($|:))`)
 
 // GCC emits erase-in-line alongside color codes. Strip both before redaction.
 var logColor = regexp.MustCompile(`\x1b\[[0-9;:]*[mK]`)

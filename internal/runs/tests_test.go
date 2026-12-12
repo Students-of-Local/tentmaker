@@ -186,6 +186,8 @@ func TestWhyKeepsBuildFailureBeforeCleanup(t *testing.T) {
 	t.Parallel()
 	for _, diagnostic := range []string{
 		"./cmd/main.go:18:6: undefined: config",
+		"./my package/main.go:18:6: undefined: config",
+		"FAILED tests/my suite/test_app.py::test_parse - AssertionError",
 		"src/app.tsx(14,6): error TS2322: Type 'string' is not assignable to type 'number'.",
 		"src/app.ts:14:6 - error TS2322: Type mismatch",
 		"src/app.c:12:6: fatal error: 'missing.h' file not found",
@@ -222,9 +224,11 @@ func TestLogExcerptSkipsWarningsAndOrdinaryOutput(t *testing.T) {
 }
 
 func TestLogExcerptSkipsGoOptimization(t *testing.T) {
-	log := "./main.go:12:6: can inline main\n" + strings.Repeat("building\n", 40) +
-		"./main.go:14:6: undefined: config\n"
-	if _, at := LogExcerpt([]byte(log)); at != 42 {
-		t.Fatalf("selected line %d instead of the build failure", at)
+	for _, note := range []string{"can inline main", "leaking param: s", "leaking param content: s", "moved to heap: s", "s escapes to heap"} {
+		log := "./main.go:12:6: " + note + "\n" + strings.Repeat("building\n", 40) +
+			"./main.go:14:6: undefined: config\n"
+		if _, at := LogExcerpt([]byte(log)); at != 42 {
+			t.Errorf("%s selected line %d instead of the build failure", note, at)
+		}
 	}
 }
