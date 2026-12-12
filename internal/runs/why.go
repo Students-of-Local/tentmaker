@@ -66,8 +66,11 @@ var errorLine = regexp.MustCompile(
 		`|^\S+\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
 		`|^FAILED \S+\.py::|^npm error `)
 
-// Color codes can split the error marker or a value that must be redacted.
-var logColor = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+// Go's -m flag reports optimizer decisions at the same locations as errors.
+var goOptimization = regexp.MustCompile(`^\S+\.go:\d+:\d+: (can inline |cannot inline |inlining call to |moved to heap: |.* (does not escape|escapes to heap)($|:))`)
+
+// GCC emits erase-in-line alongside color codes. Strip both before redaction.
+var logColor = regexp.MustCompile(`\x1b\[[0-9;:]*[mK]`)
 
 // stamp is the timestamp the forge puts before each log line.
 var stamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?`)
@@ -88,7 +91,7 @@ func LogExcerpt(log []byte) (lines []string, at int) {
 		all[i] = capText(stamp.ReplaceAllString(l, ""), WhyLineMax)
 	}
 	for i, l := range all {
-		if errorLine.MatchString(l) {
+		if errorLine.MatchString(l) && !goOptimization.MatchString(l) {
 			from, to := max(0, i-WhyBefore), min(len(all), i+WhyAfter+1)
 			return all[from:to], i + 1
 		}

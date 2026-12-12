@@ -191,6 +191,7 @@ func TestWhyKeepsBuildFailureBeforeCleanup(t *testing.T) {
 		"src/app.c:12:6: fatal error: 'missing.h' file not found",
 		"FAILED tests/test_app.py::test_parse - AssertionError: mismatch",
 		"npm error code ERESOLVE",
+		"main.c:12:6:\x1b[m\x1b[K \x1b[01;31m\x1b[Kerror:\x1b[m\x1b[K undeclared identifier",
 		"\x1b[1m\x1b[31merror[E0308]\x1b[0m: mismatched types",
 	} {
 		t.Run(diagnostic, func(t *testing.T) {
@@ -217,5 +218,13 @@ func TestLogExcerptSkipsWarningsAndOrdinaryOutput(t *testing.T) {
 		"ok  example.com/demo\n"
 	if _, at := LogExcerpt([]byte(log)); at != 0 {
 		t.Fatalf("mistook line %d for a failure", at)
+	}
+}
+
+func TestLogExcerptSkipsGoOptimization(t *testing.T) {
+	log := "./main.go:12:6: can inline main\n" + strings.Repeat("building\n", 40) +
+		"./main.go:14:6: undefined: config\n"
+	if _, at := LogExcerpt([]byte(log)); at != 42 {
+		t.Fatalf("selected line %d instead of the build failure", at)
 	}
 }
