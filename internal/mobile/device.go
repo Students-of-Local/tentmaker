@@ -1,25 +1,34 @@
 package mobile
 
 import (
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
+var includedModule = regexp.MustCompile(`(?m)^\s*include\s*[(]?\s*["']:([a-zA-Z0-9_.-]+)["']`)
+
 func hasAndroidManifest(root string) bool {
-	if regularFile(filepath.Join(root, "src/main/AndroidManifest.xml")) {
+	const manifest = "src/main/AndroidManifest.xml"
+	if regularFile(filepath.Join(root, manifest)) {
 		return true
 	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() && regularFile(filepath.Join(root, e.Name(), "src/main/AndroidManifest.xml")) {
-			return true
+	for _, name := range []string{"settings.gradle.kts", "settings.gradle"} {
+		settings, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			continue
+		}
+		for _, match := range includedModule.FindAllSubmatch(settings, -1) {
+			module := string(match[1])
+			if module != ".." && regularFile(filepath.Join(root, module, manifest)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -32,9 +41,33 @@ func regularFile(path string) bool {
 
 func sharedScheme(p Project) bool {
 	for _, container := range []string{p.IOSWorkspace, p.IOSProject} {
-		if container != "" && regularFile(filepath.Join(p.Root, container, "xcshareddata", "xcschemes", p.Scheme+".xcscheme")) {
-			return true
+		if container == "" {
+			continue
 		}
+		if p.IOSWorkspace != "" && container == p.IOSProject {
+			data, err := os.ReadFile(filepath.Join(p.Root, p.IOSWorkspace, "contents.xcworkspacedata"))
+			type ref struct {
+				Location string `xml:"location,attr"`
+			}
+			var ws struct {
+				Refs []ref `xml:"FileRef"`
+			}
+			if err != nil || xml.Unmarshal(data, &ws) != nil || !slices.ContainsFunc(ws.Refs, func(r ref) bool {
+				return r.Location == "group:"+filepath.Base(container)
+			}) {
+				return false
+			}
+		}
+		path := filepath.Join(p.Root, container, "xcshareddata", "xcschemes", p.Scheme+".xcscheme")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var scheme struct {
+			Tests []struct{} `xml:"TestAction>Testables>TestableReference>BuildableReference"`
+			Plans []struct{} `xml:"TestAction>TestPlans>TestPlanReference"`
+		}
+		return xml.Unmarshal(data, &scheme) == nil && len(scheme.Tests)+len(scheme.Plans) > 0
 	}
 	return false
 }
@@ -99,7 +132,7 @@ jobs:
 			return p, nil, fmt.Errorf("device tests require a single-line Xcode container name and scheme without workflow expressions")
 		}
 		if !sharedScheme(p) {
-			return p, nil, fmt.Errorf("device tests require a shared Xcode scheme named %q", p.Scheme)
+			return p, nil, fmt.Errorf("device tests require a shared Xcode scheme named %q with tests or a test plan", p.Scheme)
 		}
 		cmd := "xcodebuild test " + flag + " " + wfQuote(filepath.ToSlash(path)) + " -scheme " + wfQuote(p.Scheme) +
 			` -configuration Debug -destination "platform=iOS Simulator,name=${TENTMAKER_SIMULATOR:-iPhone 17 Pro},OS=latest" -parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -maximum-parallel-testing-workers "${TENTMAKER_JOBS:-4}" -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}" -resultBundlePath "$RUNNER_TEMP/Tests.xcresult"`

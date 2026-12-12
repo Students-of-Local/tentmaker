@@ -11,20 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Students-of-Local/tentmaker/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
 func TestDeviceTests(t *testing.T) {
 	dir := t.TempDir()
-	mkdir := func(path string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Join(dir, path), 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	write := func(path, text string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0755); err != nil {
+		if err := config.WriteAtomic(filepath.Join(dir, path), []byte(text), 0755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -34,6 +29,7 @@ func TestDeviceTests(t *testing.T) {
 	}
 	type job struct {
 		If, Needs string
+		Timeout   int `yaml:"timeout-minutes"`
 		Steps     []step
 		Labels    []string `yaml:"runs-on"`
 	}
@@ -50,18 +46,23 @@ func TestDeviceTests(t *testing.T) {
 			t.Fatalf("workflow: %v %v", files, err)
 		}
 		var flow struct {
+			On          []string
+			Permissions map[string]string
 			Jobs        map[string]job
 			Concurrency map[string]string
 		}
 		if err := yaml.Unmarshal([]byte(files[0].Content), &flow); err != nil {
 			t.Fatal(err)
 		}
+		if !slices.Equal(flow.On, []string{"pull_request", "workflow_dispatch"}) || len(flow.Permissions) != 1 || flow.Permissions["contents"] != "read" {
+			t.Fatal(flow)
+		}
 		if len(flow.Jobs) != len(want) || !strings.Contains(flow.Concurrency["group"], "github.event.pull_request.number || github.run_id") || flow.Concurrency["cancel-in-progress"] != "${{ github.event_name == 'pull_request' }}" {
 			t.Fatal(files[0].Content)
 		}
 		for _, osName := range want {
 			j := flow.Jobs[osName]
-			if j.Needs != "" || len(j.Steps) != 3 || j.Steps[2].If != "failure()" || j.Steps[2].With["path"] == "" || j.Steps[0].With["persist-credentials"] != "false" {
+			if j.Timeout != 30 || j.Needs != "" || len(j.Steps) != 3 || j.Steps[2].If != "failure()" || j.Steps[2].With["path"] == "" || j.Steps[0].With["persist-credentials"] != "false" {
 				t.Fatal(j)
 			}
 			if strings.Join(strings.Fields(j.If), " ") != `github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association))` {
@@ -71,6 +72,15 @@ func TestDeviceTests(t *testing.T) {
 			if !strings.Contains(strings.Join(j.Labels, ","), device) || !strings.HasPrefix(j.Steps[2].Uses, "actions/upload-artifact@") {
 				t.Fatal(j)
 			}
+			report := map[string]string{"android": "androidTest-results", "ios": "Tests.xcresult"}[osName]
+			if !strings.Contains(j.Steps[2].With["path"], report) || j.Steps[2].With["retention-days"] != "7" {
+				t.Fatal(j)
+			}
+			for _, i := range []int{0, 2} {
+				if _, pin, _ := strings.Cut(j.Steps[i].Uses, "@"); len(pin) != 40 {
+					t.Fatal(j)
+				}
+			}
 			if strings.Contains(j.Steps[1].Run, "Release") || strings.Contains(files[0].Content, "secrets.") {
 				t.Fatal(j)
 			}
@@ -78,16 +88,16 @@ func TestDeviceTests(t *testing.T) {
 		return flow.Jobs
 	}
 	generate()
-	jvm := t.TempDir()
-	if err := os.WriteFile(filepath.Join(jvm, "gradlew"), nil, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := DeviceTests(jvm); err == nil {
-		t.Fatal("accepted an unrelated Gradle wrapper")
-	}
-	mkdir("apps/android/app/src/main")
+	write("gradlew", "")
+	write("settings.gradle.kts", `include(":other")`)
+	write("android/src/main/AndroidManifest.xml", "<manifest/>")
+	write("android/build.gradle.kts", "")
+	generate()
+	write("settings.gradle.kts", `include(":android")`)
+	generate("android")
+	dir = t.TempDir()
 	write("apps/android/app/src/main/AndroidManifest.xml", "<manifest/>")
-	write("apps/android/build.gradle", "")
+	write("apps/android/settings.gradle", "include ':app'")
 	generate()
 	stub := `#!/bin/bash
 printf '%s\n' "$@"
@@ -97,26 +107,25 @@ exit "$STATUS"
 	generate("android")
 	write("Package.swift", "let platforms = [.iOS(.v17)]")
 	generate()
-	mkdir("apps/ios/Reader's App.xcodeproj/xcshareddata/xcschemes")
+	before, err := GenerateWorkflows(Detect(dir), WorkflowOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("apps/ios/Reader's App.xcodeproj/project.pbxproj", "")
 	generate()
 	write("apps/ios/Reader's App.xcodeproj/xcshareddata/xcschemes/Reader's App.xcscheme", "<Scheme/>")
+	generate()
+	const valid = `<Scheme><TestAction><Testables><TestableReference><BuildableReference/></TestableReference></Testables></TestAction></Scheme>`
+	write("apps/ios/Reader's App.xcodeproj/xcshareddata/xcschemes/Reader's App.xcscheme", valid)
 	jobs := generate("android", "ios")
 	if p := Detect(dir); p.HasAndroid || p.IOSProject != "" || !p.HasSwiftPM {
 		t.Fatal(p)
-	}
-	plain := t.TempDir()
-	if err := os.WriteFile(filepath.Join(plain, "Package.swift"), []byte("let platforms = [.iOS(.v17)]"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	before, err := GenerateWorkflows(Detect(plain), WorkflowOpts{})
-	if err != nil {
-		t.Fatal(err)
 	}
 	after, err := GenerateWorkflows(Detect(dir), WorkflowOpts{})
 	if err != nil || !slices.Equal(before, after) {
 		t.Fatalf("packaging changed: %v", err)
 	}
-	mkdir("apps/ios/${{ github.ref }}.xcworkspace")
+	write("apps/ios/${{ github.ref }}.xcworkspace/xcshareddata/xcschemes/${{ github.ref }}.xcscheme", valid)
 	generate()
 	if runtime.GOOS == "windows" {
 		return

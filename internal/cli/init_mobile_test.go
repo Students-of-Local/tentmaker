@@ -5,28 +5,30 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Students-of-Local/tentmaker/internal/config"
 )
 
 func TestInitDeviceTestsPreviewAndWrite(t *testing.T) {
 	f := newFixture(t)
 	f.setUp()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "ios", "Reader.xcworkspace"), 0755); err != nil {
-		t.Fatal(err)
+	write := func(name, data string) {
+		t.Helper()
+		if err := config.WriteAtomic(filepath.Join(dir, name), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	schemes := filepath.Join(dir, "ios", "Reader.xcodeproj", "xcshareddata", "xcschemes")
-	if err := os.MkdirAll(schemes, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(schemes, "Reader.xcscheme"), []byte("<Scheme/>"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "gradlew"), nil, 0755); err != nil {
-		t.Fatal(err)
-	}
+	write("ios/Reader.xcworkspace/contents.xcworkspacedata", "<Workspace/>")
+	write("ios/Reader.xcodeproj/xcshareddata/xcschemes/Reader.xcscheme", "<Scheme><TestAction><TestPlans><TestPlanReference/></TestPlans></TestAction></Scheme>")
+	write("gradlew", "")
 	run := func(extra ...string) int {
 		return f.run("", append([]string{"init", "mobile", dir, "--device-tests", "--json"}, extra...)...)
 	}
+	if run() == ExitOK {
+		t.Fatal("accepted a project outside the workspace")
+	}
+	write("ios/Reader.xcworkspace/contents.xcworkspacedata", `<Workspace><FileRef location="group:Reader.xcodeproj"/></Workspace>`)
 	dst := filepath.Join(dir, ".github", "workflows", "tentmaker-device-tests.yml")
 	if run() != ExitOK || !strings.Contains(f.stdout.String(), "xcodebuild test -workspace") {
 		t.Fatal(f.stdout.String(), f.stderr.String())

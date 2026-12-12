@@ -71,6 +71,9 @@ func detect(dir string, nested bool) Project {
 			hasFile(filepath.Join(cand, "settings.gradle.kts")) {
 			p.HasAndroid = true
 			p.AndroidDir = cand
+			if nested && !regularFile(filepath.Join(dir, cand, "gradlew")) {
+				continue
+			}
 			break
 		}
 	}
