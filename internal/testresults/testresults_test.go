@@ -472,3 +472,57 @@ func TestLooksLikeJUnit(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedGoTestKeepsFirstFailure(t *testing.T) {
+	const start = `{"Action":"start","Package":"p"}`
+	const run = `{"Action":"run","Package":"p","Test":"TestPay/card"}`
+	const fail = `{"Action":"fail","Package":"p","Test":"TestPay/card","Elapsed":0.4}`
+	const pass = `{"Action":"pass","Package":"p","Test":"TestPay/card","Elapsed":0.2}`
+	const skip = `{"Action":"skip","Package":"p","Test":"TestPay/card"}`
+	const other = `{"Action":"pass","Package":"q","Test":"TestPay/card"}`
+	const end = `{"Action":"fail","Package":"p"}`
+	output := func(s string) string {
+		return `{"Action":"output","Package":"p","Test":"TestPay/card","Output":"` + s + `\n"}`
+	}
+	for _, tc := range []struct {
+		name          string
+		before, after []string
+	}{
+		{"then pass", nil, []string{run, output("recovered"), pass}},
+		{"then skip", nil, []string{run, skip}},
+		{"then fail", nil, []string{run, output("other_test.go:9: second"), fail}},
+		{"after pass", []string{run, output("old_test.go:1: passed"), pass}, nil},
+		{"after noise", []string{run, output(strings.Repeat("x", maxText)), pass}, nil},
+		{"unfinished retry", nil, []string{run, output("still running")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := append([]string{start}, tc.before...)
+			lines = append(lines, run, other, output("pay_test.go:7: declined"), fail)
+			lines = append(lines, tc.after...)
+			log := strings.Join(append(lines, end), "\r\n2026-11-22T10:00:00Z ")
+			cases := ParseGoTestJSON([]byte(log))
+			if len(cases) != 2 || cases[1].Suite != "q" || cases[1].Status != runs.TestPassed || !cases[1].Partial {
+				t.Fatalf("unexpected cases: %+v", cases)
+			}
+			got := cases[0]
+			if got.Status != runs.TestFailed || got.Seconds != 0.4 || got.Partial ||
+				got.Message != "pay_test.go:7: declined" || got.Detail != got.Message {
+				t.Errorf("first attempt lost or mixed: status %s, %.2fs, message %.80q, detail %.80q", got.Status, got.Seconds, got.Message, got.Detail)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		first, last, want string
+		seconds           float64
+	}{
+		{pass, skip, runs.TestSkipped, 0},
+		{skip, pass, runs.TestPassed, 0.2},
+		{pass, output("unfinished"), runs.TestPassed, 0.2},
+	} {
+		log := strings.Join([]string{start, run, tc.first, run, tc.last}, "\n")
+		got := ParseGoTestJSON([]byte(log))
+		if len(got) != 1 || got[0].Status != tc.want || got[0].Seconds != tc.seconds || got[0].Detail != "" || got[0].Message != "" {
+			t.Errorf("last completed outcome: %+v", got)
+		}
+	}
+}
