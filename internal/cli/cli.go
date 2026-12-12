@@ -368,7 +368,7 @@ Usage:
   tentmaker join                  lend this device to a pool (code on stdin)
   tentmaker leave                 drop out of the pool this device joined
   tentmaker migrate [PATH]        point workflows at Tentmaker
-  tentmaker init mobile [--write] generate cached Android and iOS/iPadOS workflows
+  tentmaker init mobile [--write] [--device-tests] generate mobile build or device test workflows
   tentmaker build apk|aab|ipa|ipad [PATH]
                                   build Android or iOS/iPadOS artifacts on your pool
   tentmaker audit [PATH]          check CI speed, test hygiene, and PR readiness

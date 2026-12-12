@@ -32,7 +32,17 @@ type Project struct {
 
 // Detect inspects dir and classifies its mobile framework and platforms.
 func Detect(dir string) Project {
+	return detect(dir, false)
+}
+
+func detect(dir string, nested bool) Project {
 	p := Project{Root: dir, Stack: StackNative}
+	dirs := func(platform string) []string {
+		if nested {
+			return []string{platform, filepath.Join("apps", platform), "."}
+		}
+		return []string{platform, "."}
+	}
 	hasFile := func(rel string) bool {
 		_, err := os.Stat(filepath.Join(dir, rel))
 		return err == nil
@@ -52,7 +62,7 @@ func Detect(dir string) Project {
 	}
 
 	// Detect Android directory.
-	for _, cand := range []string{"android", "."} {
+	for _, cand := range dirs("android") {
 		if hasFile(filepath.Join(cand, "gradlew")) || hasFile(filepath.Join(cand, "build.gradle")) ||
 			hasFile(filepath.Join(cand, "build.gradle.kts")) || hasFile(filepath.Join(cand, "settings.gradle")) ||
 			hasFile(filepath.Join(cand, "settings.gradle.kts")) {
@@ -63,7 +73,7 @@ func Detect(dir string) Project {
 	}
 
 	// Detect iOS/iPadOS workspace or Xcode project.
-	for _, cand := range []string{"ios", "."} {
+	for _, cand := range dirs("ios") {
 		ws, proj := findXcodeContainers(filepath.Join(dir, cand))
 		if ws != "" || proj != "" {
 			p.HasIOS = true
