@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,15 @@ func TestDeviceTests(t *testing.T) {
 		return flow.Jobs
 	}
 	generate()
-	mkdir("apps/android")
+	jvm := t.TempDir()
+	if err := os.WriteFile(filepath.Join(jvm, "gradlew"), nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := DeviceTests(jvm); err == nil {
+		t.Fatal("accepted an unrelated Gradle wrapper")
+	}
+	mkdir("apps/android/app/src/main")
+	write("apps/android/app/src/main/AndroidManifest.xml", "<manifest/>")
 	write("apps/android/build.gradle", "")
 	generate()
 	stub := `#!/bin/bash
@@ -88,10 +97,24 @@ exit "$STATUS"
 	generate("android")
 	write("Package.swift", "let platforms = [.iOS(.v17)]")
 	generate()
-	mkdir("apps/ios/Reader's App.xcodeproj")
+	mkdir("apps/ios/Reader's App.xcodeproj/xcshareddata/xcschemes")
+	generate()
+	write("apps/ios/Reader's App.xcodeproj/xcshareddata/xcschemes/Reader's App.xcscheme", "<Scheme/>")
 	jobs := generate("android", "ios")
 	if p := Detect(dir); p.HasAndroid || p.IOSProject != "" || !p.HasSwiftPM {
 		t.Fatal(p)
+	}
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "Package.swift"), []byte("let platforms = [.iOS(.v17)]"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := GenerateWorkflows(Detect(plain), WorkflowOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := GenerateWorkflows(Detect(dir), WorkflowOpts{})
+	if err != nil || !slices.Equal(before, after) {
+		t.Fatalf("packaging changed: %v", err)
 	}
 	mkdir("apps/ios/${{ github.ref }}.xcworkspace")
 	generate()
@@ -100,7 +123,7 @@ exit "$STATUS"
 	}
 	write("xcodebuild", stub)
 	for platform, args := range map[string][]string{
-		"ios":     {"test", "-project", "apps/ios/Reader's App.xcodeproj", "-scheme", "Reader's App", "platform=iOS Simulator,name=iPhone 17,OS=latest", "-jobs", "6"},
+		"ios":     {"test", "-project", "apps/ios/Reader's App.xcodeproj", "-scheme", "Reader's App", "platform=iOS Simulator,name=iPhone 17,OS=latest", "-jobs", "6", "-maximum-parallel-testing-workers"},
 		"android": {"testDebugUnitTest", "connectedDebugAndroidTest", "--max-workers=6"},
 	} {
 		for _, status := range []string{"0", "7"} {

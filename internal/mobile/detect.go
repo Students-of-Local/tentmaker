@@ -63,6 +63,9 @@ func detect(dir string, nested bool) Project {
 
 	// Detect Android directory.
 	for _, cand := range dirs("android") {
+		if nested && !hasAndroidManifest(filepath.Join(dir, cand)) {
+			continue
+		}
 		if hasFile(filepath.Join(cand, "gradlew")) || hasFile(filepath.Join(cand, "build.gradle")) ||
 			hasFile(filepath.Join(cand, "build.gradle.kts")) || hasFile(filepath.Join(cand, "settings.gradle")) ||
 			hasFile(filepath.Join(cand, "settings.gradle.kts")) {

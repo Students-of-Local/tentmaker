@@ -5,7 +5,39 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
+
+func hasAndroidManifest(root string) bool {
+	if regularFile(filepath.Join(root, "src/main/AndroidManifest.xml")) {
+		return true
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() && regularFile(filepath.Join(root, e.Name(), "src/main/AndroidManifest.xml")) {
+			return true
+		}
+	}
+	return false
+}
+
+func regularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func sharedScheme(p Project) bool {
+	for _, container := range []string{p.IOSWorkspace, p.IOSProject} {
+		if container != "" && regularFile(filepath.Join(p.Root, container, "xcshareddata", "xcschemes", p.Scheme+".xcscheme")) {
+			return true
+		}
+	}
+	return false
+}
 
 // DeviceTests generates test jobs for native projects on prepared, disposable runners.
 func DeviceTests(dir string) (Project, []GeneratedFile, error) {
@@ -50,7 +82,7 @@ jobs:
 	}
 	if p.HasAndroid {
 		wrapper := filepath.Join(dir, p.AndroidDir, "gradlew")
-		if info, err := os.Stat(wrapper); err != nil || !info.Mode().IsRegular() {
+		if !regularFile(wrapper) {
 			return p, nil, fmt.Errorf("device tests require the Gradle wrapper in %s", p.AndroidDir)
 		}
 		cmd := "cd " + wfQuote(filepath.ToSlash(p.AndroidDir)) + ` && bash ./gradlew testDebugUnitTest connectedDebugAndroidTest --build-cache --max-workers="${TENTMAKER_JOBS:-4}" -Pandroid.builder.sdkDownload=false`
@@ -63,11 +95,14 @@ jobs:
 		if p.IOSWorkspace != "" {
 			flag, path = "-workspace", p.IOSWorkspace
 		}
-		if path == "" || p.Scheme == "" || strings.ContainsAny(path, "\r\n") || strings.Contains(path, "${{") {
+		if path == "" || p.Scheme == "" || !utf8.ValidString(path) || strings.IndexFunc(path, unicode.IsControl) >= 0 || strings.ContainsAny(path, "\u2028\u2029") || strings.Contains(path, "${{") {
 			return p, nil, fmt.Errorf("device tests require a single-line Xcode container name and scheme without workflow expressions")
 		}
+		if !sharedScheme(p) {
+			return p, nil, fmt.Errorf("device tests require a shared Xcode scheme named %q", p.Scheme)
+		}
 		cmd := "xcodebuild test " + flag + " " + wfQuote(filepath.ToSlash(path)) + " -scheme " + wfQuote(p.Scheme) +
-			` -configuration Debug -destination "platform=iOS Simulator,name=${TENTMAKER_SIMULATOR:-iPhone 17 Pro},OS=latest" -parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}" -resultBundlePath "$RUNNER_TEMP/Tests.xcresult"`
+			` -configuration Debug -destination "platform=iOS Simulator,name=${TENTMAKER_SIMULATOR:-iPhone 17 Pro},OS=latest" -parallelizeTargets -jobs "${TENTMAKER_JOBS:-4}" -maximum-parallel-testing-workers "${TENTMAKER_JOBS:-4}" -derivedDataPath "${TENTMAKER_DERIVED_DATA:-build/DerivedData}" -clonedSourcePackagesDirPath "${TENTMAKER_SPM_CLONED_PACKAGES:-build/spm-checkouts}" -resultBundlePath "$RUNNER_TEMP/Tests.xcresult"`
 		job("ios", "macOS, ARM64, ios, ios-simulator", cmd, `${{ runner.temp }}/Tests.xcresult`)
 	}
 	return p, []GeneratedFile{{Path: ".github/workflows/tentmaker-device-tests.yml", Content: workflow.String()}}, nil
