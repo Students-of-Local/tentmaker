@@ -185,6 +185,22 @@ func TestWhy(t *testing.T) {
 func TestWhyKeepsBuildFailureBeforeCleanup(t *testing.T) {
 	t.Parallel()
 	for _, diagnostic := range []string{
+		"src/plugin.cpp(42,9): error C2065: 'name': undeclared identifier",
+		"Build.cs(137,25): error CS0103: The name 'item' does not exist in the current context",
+		"app/src/main/kotlin/org/acme/Demo.kt:42:9 Unresolved reference 'project'.",
+		"FAIL: test_url (tests.TestURL.test_url)",
+		"source.swift:28:3: error: undeclared identifier",
+		`C:\work tree\lib.h(21): fatal error C1083: Cannot open include file`,
+		"1>src/my app/Build.cs(1,2): error CS1002: Missing semicolon",
+		"e: file:///my app/Demo.kt:42:9 Unresolved reference: project",
+		"ERROR: test_url (tests.TestURL)",
+		"FAIL: test_url (tests.TestURL.test_url) (scheme='https')",
+		"e: file:///C:/work/Demo.kt:42:9 Unresolved reference: project",
+		"my project/app/Demo.kt:1:2 Unresolved reference: item",
+		"Debug Tools/Build.cs(42,9): error CS0103: missing name",
+		"Debug Tools/Demo.kt:42:9 Unresolved reference: project",
+		"e: /work/app/Demo.kt: (42, 9): Unresolved reference: project",
+		"src/my app/File Name.cs(2,3): error CS1002: expected semicolon",
 		"./cmd/main.go:18:6: undefined: config",
 		"./my package/main.go:18:6: undefined: config",
 		"FAILED tests/my suite/test_app.py::test_parse - AssertionError",
@@ -202,6 +218,9 @@ func TestWhyKeepsBuildFailureBeforeCleanup(t *testing.T) {
 			a := Why(Record{Conclusion: Failure}, nil, []byte(log), nil)
 			if a.ErrorLine != 2 || len(a.Log) != 2+WhyAfter || a.Log[0] != "build" {
 				t.Fatalf("first error at %d, excerpt %q", a.ErrorLine, a.Log)
+			}
+			if !strings.Contains(diagnostic, "\x1b") && a.Log[1] != diagnostic {
+				t.Fatalf("want %q in excerpt, got %q", diagnostic, a.Log[1])
 			}
 			if strings.Contains(a.Log[1], "\x1b") || strings.Contains(a.Log[1], "2026-12-10") {
 				t.Fatalf("unexpected formatting in %q", a.Log[1])
@@ -230,5 +249,68 @@ func TestLogExcerptSkipsGoOptimization(t *testing.T) {
 		if _, at := LogExcerpt([]byte(log)); at != 42 {
 			t.Errorf("%s selected line %d instead of the build failure", note, at)
 		}
+	}
+}
+
+func TestDiagnosticLookalikes(t *testing.T) {
+	for _, note := range []string{
+		"src/plugin.cpp(42,9): warning C4101: unused variable",
+		"Build.cs(137,25): warning CS0168: unused variable",
+		"src/plugin.cpp(42,9): note: previous declaration",
+		"src/plugin.cpp(42,9): error CS0103: mixed code",
+		"Build.cs(0,4): error CS0103: invalid line",
+		"Build.cs(4,?): error CS0103: invalid column",
+		"Build.cs(4,3): error CS12: truncated code",
+		"Build.cs(4,3): error CS0103:",
+		"info: Build.cs(42,9): error CS0103: previous failure",
+		"INFO Build.cs(42,9): error CS0103: previous failure",
+		"warning src/plugin.cpp(42,9): error C2065: previous failure",
+		"previously src/plugin.cpp(42,9): error C2065: old diagnostic",
+		"DEBUG app/Demo.kt:42:9 Unresolved reference 'ignored'.",
+		"w: /app/Demo.kt:42:9 Unresolved reference 'ignored'.",
+		"i: /work/app/Demo.kt:42:9 Unresolved reference 'ignored'.",
+		"FAIL: test_url (tests.TestURL.test_url) (retrying)",
+		"FAIL: test_url (tests.TestURL.test_url) (scheme=)",
+		"Replaying cached diagnostic Build.cs(42,9): error CS0103: previous failure",
+		"Demo.kt:42:9 Unresolved reference checks passed",
+		"Demo.kt:42:9 Unresolved reference '",
+		"Build.cs(42): error CS0103: missing name",
+		"e: /work/app/Demo.kt: (0, 9): Unresolved reference: project",
+		"e: /work/app/Demo.kt: (42, 0): Unresolved reference: project",
+		"e: /work/app/Demo.kt: (42, x): Unresolved reference: project",
+		"e: /work/app/Demo.kt: (42): Unresolved reference: project",
+		"expected 'Build.cs(42,9): error CS0103: missing name'",
+		"w: file:///app/Demo.kt:42:9 Unresolved reference 'ignored'.",
+		"Demo.kt:42:9 warning: Unresolved reference 'ignored'.",
+		"Demo.kt:42:0 Unresolved reference 'invalid'.",
+		"Demo.kt:42:9 Unresolved references are checked later",
+		"FAIL: test report (not a unittest header)",
+		"FAIL: test_url (retrying)",
+		"INFO: FAIL: test_url (tests.TestURL.test_url)",
+	} {
+		if _, at := LogExcerpt([]byte(note)); at != 0 {
+			t.Errorf("selected %q without an error", note)
+		}
+		first := "Build.cs(1,3): error CS1002: expected semicolon"
+		lines, at := LogExcerpt([]byte(note + "\n" + first + "\nFAIL: test_url (tests.TestURL)\n"))
+		if at != 2 || lines[1] != first {
+			t.Errorf("after %q got line %d and %q", note, at, lines)
+		}
+	}
+}
+
+func BenchmarkLogExcerptDiagnostics(b *testing.B) {
+	for _, tc := range []struct{ name, line string }{
+		{"clean", "Build target 42 succeeded, waiting for the next task.\n"},
+		{"warnings", "src/plugin.cpp(42,9): warning C4101: unused variable\n"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			log := []byte(strings.Repeat(tc.line, 1024))
+			b.SetBytes(int64(len(log)))
+			b.ReportAllocs()
+			for b.Loop() {
+				LogExcerpt(log)
+			}
+		})
 	}
 }

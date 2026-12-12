@@ -1737,7 +1737,9 @@ func New(o Options) *Notifier                 // Run, JobEnded, Test, Counts, En
   lines of detail (and a count of the rest); 10 lines before and 20 after the first log line
   that looks like an error (`##[error]`, `--- FAIL`, `panic:`, `FAIL`, `Error:`, `npm ERR!`,
   `error:`, a non-zero exit code, Go and TypeScript compiler diagnostics, file locations with
-  `error:` or `fatal error:`, pytest `FAILED` test ids and `npm error`), with the forge's
+  `error:` or `fatal error:`, MSVC and C# source errors with compiler codes, Kotlin
+  unresolved references with a file, line and column, Python unittest `FAIL:` and `ERROR:`
+  headers with qualified test names, pytest `FAILED` test ids and `npm error`), with the forge's
   timestamps and ANSI colors cut, or the last 30 lines when no line does. It also says whether
   the job looks flaky. The same job passed on the same commit, or a failing test is flaky by
   the rules above. Everything is redacted. With a repo and sha or run id it

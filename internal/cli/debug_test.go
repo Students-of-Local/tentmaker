@@ -335,10 +335,20 @@ func TestMCPDebugExecAsRoot(t *testing.T) {
 }
 
 func TestWhyCommandShowsCompilerDiagnosticBeforeExit(t *testing.T) {
+	for _, diagnostic := range []string{
+		"./main.go:42:3: undefined: config",
+		"Build.cs(137,25): error CS0103: The name 'item' does not exist",
+	} {
+		t.Run(diagnostic, func(t *testing.T) { checkCompilerExcerpt(t, diagnostic) })
+	}
+}
+
+func checkCompilerExcerpt(t *testing.T, diagnostic string) {
+	t.Helper()
 	f, g := debugFixture(t, false)
 	g.mu.Lock()
 	delete(g.tests, "tm-box-1")
-	g.logs["tm-box-1"] = "go test ./...\n./main.go:42:3: undefined: config\n" +
+	g.logs["tm-box-1"] = "Building\n" + diagnostic + "\n" +
 		"Authorization: Bearer \x1b[31msample\x1b[0mvalue\n" +
 		strings.Repeat("cleanup\n", 40) + "##[error]Process completed with exit code 1.\n"
 	g.mu.Unlock()
@@ -346,7 +356,7 @@ func TestWhyCommandShowsCompilerDiagnosticBeforeExit(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, f.stderr)
 	}
 	out := f.stdout.String()
-	if !strings.Contains(out, "./main.go:42:3: undefined: config") ||
+	if !strings.Contains(out, diagnostic) ||
 		!strings.Contains(out, "Authorization: Bearer ***") || strings.Contains(out, "sample") ||
 		strings.Contains(out, "exit code 1") {
 		t.Fatalf("wrong excerpt:\n%s", out)
