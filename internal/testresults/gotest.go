@@ -32,7 +32,8 @@ const logFile = "log"
 // carry a prefix before the JSON object, such as GitHub's
 // "2026-11-22T10:00:00.1234567Z " timestamp; anything that is not a test2json
 // event is ignored. Returns one case per (Package, Test) with a final
-// pass/fail/skip action; a failed test's Detail is its own output lines
+// pass/fail/skip action. For repeated tests, keep the first completed
+// failure, otherwise the last completed result. Detail is the failure's output
 // (Action "output"), capped. Message is the first output line that looks like
 // an error (contains "_test.go:" or "Error" or "panic:"), else empty. Package-level
 // events (no Test) only say whether a package was seen whole, from its
@@ -70,7 +71,15 @@ func ParseGoTestJSON(log []byte) []runs.TestCase {
 			tests[k] = st
 			order = append(order, k)
 		}
+		// A later pass cannot make a failed -count run green. Freeze the
+		// first failure, including its output and elapsed time.
+		if st.status == runs.TestFailed {
+			continue
+		}
 		switch ev.Action {
+		case "run":
+			st.out.Reset()
+			continue
 		case "output":
 			if room := maxText - st.out.Len(); room > 0 {
 				o := ev.Output
@@ -79,14 +88,20 @@ func ParseGoTestJSON(log []byte) []runs.TestCase {
 				}
 				st.out.WriteString(o)
 			}
+			continue
 		case "pass":
 			st.status = runs.TestPassed
+			st.out.Reset()
 		case "fail":
 			st.status = runs.TestFailed
 		case "skip":
 			st.status = runs.TestSkipped
+			st.out.Reset()
+		default:
+			continue
 		}
-		if ev.Elapsed != nil && *ev.Elapsed >= 0 && (ev.Action == "pass" || ev.Action == "fail" || ev.Action == "skip") {
+		st.seconds = 0
+		if ev.Elapsed != nil && *ev.Elapsed >= 0 {
 			st.seconds = *ev.Elapsed
 		}
 	}

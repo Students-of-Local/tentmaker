@@ -1718,7 +1718,9 @@ func New(o Options) *Notifier                 // Run, JobEnded, Test, Counts, En
   `node_modules` and the like, and stops at 200 reports, 16 MiB a report, 64 MiB in all, 50000
   entries walked and depth 16, saying what it skipped in `Problems` (relative paths only). The
   history adds `go test -json` events from the log (raw or behind the forge's timestamps); a
-  JUnit case wins over a go test one for the same test. A broker that reads a forge log later
+  JUnit case wins over a go test one for the same test. When a Go test repeats in one log,
+  keep one result per package and test. Use the first completed failure with its own output
+  and duration, or the last completed result if none failed. A broker that reads a forge log later
   adds its go test events too. The device keeps each run's cases in `runs/tests/<id>.json`
   (`config.WriteAtomic`, 0600): failures first, at most 500 failed and 5000 in all, each message
   1 KiB and detail 4 KiB, redacted. The record carries a `TestSummary` with at most 50 failing
