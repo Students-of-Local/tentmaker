@@ -68,16 +68,18 @@ var errorLine = regexp.MustCompile(
 
 // Keep the file suffix and diagnostic code paired. A path may contain spaces
 // or a drive letter, but a quoted example or a log prefix is not a path.
-const diagnosticPath = `([A-Za-z]:)?[^:"'<>\[\]]+`
+// A drive letter needs a separator. Otherwise Kotlin's "w: " looks like a drive.
+const diagnosticPath = `(/?[A-Za-z]:[/\\])?[^:"'<>\[\]]+`
 const sourcePosition = `\([1-9]\d*(,[1-9]\d*)?\): `
 
 var (
+	logPrefix    = regexp.MustCompile(`(?i)^(\d+>)?\s*(trace|debug|info|warn(ing)?|error|notice|note|status|example|expected|previous(ly)?|ignored|skipped|reported)\s`)
 	msBuildError = regexp.MustCompile(`^(\d+>)?` + diagnosticPath +
 		`(\.(?i:c|cc|cpp|cxx|h|hh|hpp|hxx|inl)` + sourcePosition + `(fatal )?error C\d{4}` +
 		`|\.(?i:cs)` + sourcePosition + `error CS\d{4,5}): \S`)
 	kotlinReference = regexp.MustCompile(`^(e: )?(file://)?` + diagnosticPath +
 		`\.kts?:[1-9]\d*:[1-9]\d* Unresolved reference:? \S`)
-	unittestFailure = regexp.MustCompile(`^(FAIL|ERROR): [a-zA-Z_]\w* \([a-zA-Z_]\w*(\.[a-zA-Z_]\w*)+\)$`)
+	unittestFailure = regexp.MustCompile(`^(FAIL|ERROR): [a-zA-Z_]\w* \([a-zA-Z_]\w*(\.[a-zA-Z_]\w*)+\)( \([a-zA-Z_]\w*=.+\))?$`)
 )
 
 func diagnosticLine(line string) bool {
@@ -86,9 +88,9 @@ func diagnosticLine(line string) bool {
 	case strings.HasPrefix(line, "FAIL: ") || strings.HasPrefix(line, "ERROR: "):
 		return unittestFailure.MatchString(line)
 	case strings.Contains(line, "error C"):
-		return msBuildError.MatchString(line)
+		return msBuildError.MatchString(line) && !logPrefix.MatchString(line)
 	case strings.Contains(line, "Unresolved reference"):
-		return kotlinReference.MatchString(line)
+		return kotlinReference.MatchString(line) && !logPrefix.MatchString(line)
 	}
 	return false
 }
