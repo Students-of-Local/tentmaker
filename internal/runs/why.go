@@ -66,6 +66,33 @@ var errorLine = regexp.MustCompile(
 		`|^\S.*\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
 		`|^FAILED .+\.py::|^npm error `)
 
+// Keep the file suffix and diagnostic code paired. A path may contain spaces
+// or a drive letter, but a quoted example or a log prefix is not a path.
+const diagnosticPath = `([A-Za-z]:)?[^:"'<>\[\]]+`
+const sourcePosition = `\([1-9]\d*(,[1-9]\d*)?\): `
+
+var (
+	msBuildError = regexp.MustCompile(`^(\d+>)?` + diagnosticPath +
+		`(\.(?i:c|cc|cpp|cxx|h|hh|hpp|hxx|inl)` + sourcePosition + `(fatal )?error C\d{4}` +
+		`|\.(?i:cs)` + sourcePosition + `error CS\d{4,5}): \S`)
+	kotlinReference = regexp.MustCompile(`^(e: )?(file://)?` + diagnosticPath +
+		`\.kts?:[1-9]\d*:[1-9]\d* Unresolved reference:? \S`)
+	unittestFailure = regexp.MustCompile(`^(FAIL|ERROR): [a-zA-Z_]\w* \([a-zA-Z_]\w*(\.[a-zA-Z_]\w*)+\)$`)
+)
+
+func diagnosticLine(line string) bool {
+	// Avoid running location matchers on ordinary progress and warning lines.
+	switch {
+	case strings.HasPrefix(line, "FAIL: ") || strings.HasPrefix(line, "ERROR: "):
+		return unittestFailure.MatchString(line)
+	case strings.Contains(line, "error C"):
+		return msBuildError.MatchString(line)
+	case strings.Contains(line, "Unresolved reference"):
+		return kotlinReference.MatchString(line)
+	}
+	return false
+}
+
 // Go's -m flag reports optimizer decisions at the same locations as errors.
 var goOptimization = regexp.MustCompile(`^\S.*\.go:\d+:\d+: (can inline |cannot inline |inlining call to |leaking param( content)?: |moved to heap: |.* (does not escape|escapes to heap)($|:))`)
 
@@ -91,7 +118,7 @@ func LogExcerpt(log []byte) (lines []string, at int) {
 		all[i] = capText(stamp.ReplaceAllString(l, ""), WhyLineMax)
 	}
 	for i, l := range all {
-		if errorLine.MatchString(l) && !goOptimization.MatchString(l) {
+		if (errorLine.MatchString(l) && !goOptimization.MatchString(l)) || diagnosticLine(l) {
 			from, to := max(0, i-WhyBefore), min(len(all), i+WhyAfter+1)
 			return all[from:to], i + 1
 		}
