@@ -333,3 +333,22 @@ func TestMCPDebugExecAsRoot(t *testing.T) {
 		t.Fatalf("debug_exec: %s", mustJSON(res))
 	}
 }
+
+func TestWhyCommandShowsCompilerDiagnosticBeforeExit(t *testing.T) {
+	f, g := debugFixture(t, false)
+	g.mu.Lock()
+	delete(g.tests, "tm-box-1")
+	g.logs["tm-box-1"] = "go test ./...\n./main.go:42:3: undefined: config\n" +
+		"Authorization: Bearer \x1b[31msample\x1b[0mvalue\n" +
+		strings.Repeat("cleanup\n", 40) + "##[error]Process completed with exit code 1.\n"
+	g.mu.Unlock()
+	if code := f.run("", "why", "tm-box-1"); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, f.stderr)
+	}
+	out := f.stdout.String()
+	if !strings.Contains(out, "./main.go:42:3: undefined: config") ||
+		!strings.Contains(out, "Authorization: Bearer ***") || strings.Contains(out, "sample") ||
+		strings.Contains(out, "exit code 1") {
+		t.Fatalf("wrong excerpt:\n%s", out)
+	}
+}

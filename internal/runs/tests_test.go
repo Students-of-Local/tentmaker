@@ -181,3 +181,54 @@ func TestWhy(t *testing.T) {
 		t.Fatalf("summary failures = %+v", a)
 	}
 }
+
+func TestWhyKeepsBuildFailureBeforeCleanup(t *testing.T) {
+	t.Parallel()
+	for _, diagnostic := range []string{
+		"./cmd/main.go:18:6: undefined: config",
+		"./my package/main.go:18:6: undefined: config",
+		"FAILED tests/my suite/test_app.py::test_parse - AssertionError",
+		"src/app.tsx(14,6): error TS2322: Type 'string' is not assignable to type 'number'.",
+		"src/app.ts:14:6 - error TS2322: Type mismatch",
+		"src/app.c:12:6: fatal error: 'missing.h' file not found",
+		"FAILED tests/test_app.py::test_parse - AssertionError: mismatch",
+		"npm error code ERESOLVE",
+		"main.c:12:6:\x1b[m\x1b[K \x1b[01;31m\x1b[Kerror:\x1b[m\x1b[K undeclared identifier",
+		"\x1b[1m\x1b[31merror[E0308]\x1b[0m: mismatched types",
+	} {
+		t.Run(diagnostic, func(t *testing.T) {
+			log := "2026-12-10T10:00:00Z build\r\n2026-12-10T10:00:01Z " + diagnostic +
+				"\r\n" + strings.Repeat("cleanup\r\n", 40) + "##[error]Process completed with exit code 1.\r\n"
+			a := Why(Record{Conclusion: Failure}, nil, []byte(log), nil)
+			if a.ErrorLine != 2 || len(a.Log) != 2+WhyAfter || a.Log[0] != "build" {
+				t.Fatalf("first error at %d, excerpt %q", a.ErrorLine, a.Log)
+			}
+			if strings.Contains(a.Log[1], "\x1b") || strings.Contains(a.Log[1], "2026-12-10") {
+				t.Fatalf("unexpected formatting in %q", a.Log[1])
+			}
+		})
+	}
+}
+
+func TestLogExcerptSkipsWarningsAndOrdinaryOutput(t *testing.T) {
+	t.Parallel()
+	log := "source.c:10:5: warning: missing newline\n" +
+		"    foo_test.go:14: checking input\n" +
+		"src/app.ts(11,4): warning TS1234: sample warning\n" +
+		"npm notice read the error guide\n" +
+		"FAILED to reproduce the previous bug\n" +
+		"ok  example.com/demo\n"
+	if _, at := LogExcerpt([]byte(log)); at != 0 {
+		t.Fatalf("mistook line %d for a failure", at)
+	}
+}
+
+func TestLogExcerptSkipsGoOptimization(t *testing.T) {
+	for _, note := range []string{"can inline main", "leaking param: s", "leaking param content: s", "moved to heap: s", "s escapes to heap"} {
+		log := "./main.go:12:6: " + note + "\n" + strings.Repeat("building\n", 40) +
+			"./main.go:14:6: undefined: config\n"
+		if _, at := LogExcerpt([]byte(log)); at != 42 {
+			t.Errorf("%s selected line %d instead of the build failure", note, at)
+		}
+	}
+}

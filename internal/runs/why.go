@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
@@ -57,8 +58,19 @@ type WhyAnswer struct {
 	KeptUntil time.Time `json:"kept_until,omitzero"`
 }
 
-// errorLine matches a log line that reports an error.
-var errorLine = regexp.MustCompile(`##\[error\]|^\s*--- FAIL|^panic: |^FAIL\s|(^|\s)Error: |npm ERR!|^error(\[E\d+\])?: |Process completed with exit code [1-9]`)
+// Match the build diagnostic before the runner's generic exit message.
+// Require a location or a tool-specific marker so warnings and ordinary
+// test output do not move the excerpt away from the failure.
+var errorLine = regexp.MustCompile(
+	`##\[error\]|^\s*--- FAIL|^panic: |^FAIL\s|(^|\s)Error: |npm ERR!|^error(\[E\d+\])?: |Process completed with exit code [1-9]` +
+		`|^\S.*\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
+		`|^FAILED .+\.py::|^npm error `)
+
+// Go's -m flag reports optimizer decisions at the same locations as errors.
+var goOptimization = regexp.MustCompile(`^\S.*\.go:\d+:\d+: (can inline |cannot inline |inlining call to |leaking param( content)?: |moved to heap: |.* (does not escape|escapes to heap)($|:))`)
+
+// GCC emits erase-in-line alongside color codes. Strip both before redaction.
+var logColor = regexp.MustCompile(`\x1b\[[0-9;:]*[mK]`)
 
 // stamp is the timestamp the forge puts before each log line.
 var stamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?`)
@@ -67,6 +79,9 @@ var stamp = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?`)
 // before it and WhyAfter after. With no error line it is the last
 // WhyFallback lines and at is 0.
 func LogExcerpt(log []byte) (lines []string, at int) {
+	if bytes.Contains(log, []byte("\x1b[")) {
+		log = logColor.ReplaceAll(log, nil)
+	}
 	s := strings.TrimRight(strings.ReplaceAll(string(Redact(log)), "\r\n", "\n"), "\n")
 	if s == "" {
 		return []string{}, 0
@@ -76,7 +91,7 @@ func LogExcerpt(log []byte) (lines []string, at int) {
 		all[i] = capText(stamp.ReplaceAllString(l, ""), WhyLineMax)
 	}
 	for i, l := range all {
-		if errorLine.MatchString(l) {
+		if errorLine.MatchString(l) && !goOptimization.MatchString(l) {
 			from, to := max(0, i-WhyBefore), min(len(all), i+WhyAfter+1)
 			return all[from:to], i + 1
 		}
