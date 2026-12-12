@@ -66,19 +66,21 @@ var errorLine = regexp.MustCompile(
 		`|^\S.*\.go:\d+:\d+: |(^|\s)error TS\d+: |:\d+: (fatal )?error: ` +
 		`|^FAILED .+\.py::|^npm error `)
 
-// Keep the file suffix and diagnostic code paired. A path may contain spaces
-// or a drive letter, but a quoted example or a log prefix is not a path.
-// A drive letter needs a separator. Otherwise Kotlin's "w: " looks like a drive.
-const diagnosticPath = `(/?[A-Za-z]:[/\\])?[^:"'<>\[\]]+`
-const sourcePosition = `\([1-9]\d*(,[1-9]\d*)?\): `
+// A bare filename cannot absorb leading prose. Allow spaces in paths with
+// directories, and require a separator after a drive letter so Kotlin's
+// "w: " marker cannot turn a warning into a Windows path.
+const diagnosticPath = `((/?[A-Za-z]:[/\\]|[^:"'<>\[\]]*[/\\])[^:"'<>\[\]]+|[^\s:"'<>\[\]]+)`
+const coordinate = `[1-9]\d*`
 
 var (
-	logPrefix    = regexp.MustCompile(`(?i)^(\d+>)?\s*(trace|debug|info|warn(ing)?|error|notice|note|status|example|expected|previous(ly)?|ignored|skipped|reported)\s`)
+	// Keep uppercase log levels distinct from directory names like Debug Tools.
+	logPrefix    = regexp.MustCompile(`^(\d+>)?\s*(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|NOTICE|warning|note|example|expected|previously)\s`)
 	msBuildError = regexp.MustCompile(`^(\d+>)?` + diagnosticPath +
-		`(\.(?i:c|cc|cpp|cxx|h|hh|hpp|hxx|inl)` + sourcePosition + `(fatal )?error C\d{4}` +
-		`|\.(?i:cs)` + sourcePosition + `error CS\d{4,5}): \S`)
+		`(\.(?i:c|cc|cpp|cxx|h|hh|hpp|hxx|inl)\(` + coordinate + `(,` + coordinate + `)?\): (fatal )?error C\d{4}` +
+		`|\.(?i:cs)\(` + coordinate + `,` + coordinate + `\): error CS\d{4,5}): \S`)
 	kotlinReference = regexp.MustCompile(`^(e: )?(file://)?` + diagnosticPath +
-		`\.kts?:[1-9]\d*:[1-9]\d* Unresolved reference:? \S`)
+		`\.kts?:(` + coordinate + `:` + coordinate + `| \(` + coordinate + `, ` + coordinate + `\):)` +
+		` Unresolved reference(: \S| '[^']+')`)
 	unittestFailure = regexp.MustCompile(`^(FAIL|ERROR): [a-zA-Z_]\w* \([a-zA-Z_]\w*(\.[a-zA-Z_]\w*)+\)( \([a-zA-Z_]\w*=.+\))?$`)
 )
 
