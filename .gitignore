@@ -1,3 +1,5 @@
 dist/
 /tentmaker
 *.exe
+
+/bench

@@ -174,7 +174,7 @@ func TestOneWorkerTwoBrokersGrantsOnce(t *testing.T) {
 	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
 	bb := r.newBroker(testConfig("beta", runnerRepo(repoApp)), t.TempDir(), c)
 	r.broker = ba
-	w := r.addWorker("abbey1", 3)
+	w := r.addWorker("worker-1", 3)
 	w.sources = []core.WorkSource{ba, bb}
 	r.addJob(repoApp)
 	for i := 0; i < 3; i++ {
@@ -209,7 +209,7 @@ func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
 	ba := r.newBroker(testConfig("alpha", runnerRepo(repoApp)), t.TempDir(), c)
 	bb := r.newBroker(testConfig("beta", runnerRepo(repoApp)), t.TempDir(), c)
 	r.broker = ba
-	w := r.addWorker("abbey1", 2)
+	w := r.addWorker("worker-1", 2)
 	w.sources = []core.WorkSource{ba, bb}
 	r.addJob(repoApp)
 	if err := ba.Tick(bg); err != nil {
@@ -221,7 +221,7 @@ func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
 	// Make the first broker's Grant fail once; its broker-held claim must be
 	// released so the second broker can claim and grant the job immediately.
 	r.forge.SetErr(fakeforge.MGrant, repoApp, errBoom)
-	if _, err := ba.Work(bg, core.WorkRequest{Device: "abbey1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2}); err != nil {
+	if _, err := ba.Work(bg, core.WorkRequest{Device: "worker-1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2}); err != nil {
 		t.Fatal(err)
 	}
 	c.mu.Lock()
@@ -231,7 +231,7 @@ func TestFailedGrantReleasesBrokerClaim(t *testing.T) {
 		t.Fatalf("claim remained held after failed Grant: %d entries", heldAfterFail)
 	}
 	r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
-	resp, err := bb.Work(bg, core.WorkRequest{Device: "abbey1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2})
+	resp, err := bb.Work(bg, core.WorkRequest{Device: "worker-1", Labels: w.w.labels, Platforms: []core.Platform{linuxX64}, Free: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

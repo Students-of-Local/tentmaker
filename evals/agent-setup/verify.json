@@ -55,7 +55,7 @@
    ],
    "match": "not a host name",
    "ok": true,
-   "output": "{\"error\":\"\\\"bad;host\\\" is not a host name\",\"fix\":\"use the device's tailnet name, like gigapc\"}"
+   "output": "{\"error\":\"\\\"bad;host\\\" is not a host name\",\"fix\":\"use the device's tailnet name, like win-box\"}"
   },
   {
    "case": "add-devices",
@@ -66,7 +66,7 @@
    ],
    "match": "not a host name",
    "ok": true,
-   "output": "{\"error\":\"\\\"bad;host\\\" is not a host name\",\"fix\":\"use the device's tailnet name, like gigapc\"}"
+   "output": "{\"error\":\"\\\"bad;host\\\" is not a host name\",\"fix\":\"use the device's tailnet name, like win-box\"}"
   },
   {
    "case": "add-devices",

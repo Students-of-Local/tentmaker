@@ -246,7 +246,7 @@ func TestCLIBinaryMissing(t *testing.T) {
 
 // guiFailed is what the macOS Tailscale.app binary printed to stdout, with
 // exit status 0, when the root launchd daemon ran it without
-// TAILSCALE_BE_CLI=1 (rectory1, Tailscale 1.104.5, 2026-12-01).
+// TAILSCALE_BE_CLI=1 (mac-host, Tailscale 1.104.5, 2026-12-01).
 const guiFailed = "The Tailscale GUI failed to start: The operation couldn\u2019t be completed. (Tailscale.CLIError error 3.)\n\n"
 
 func TestCLIStatusNotJSON(t *testing.T) {
