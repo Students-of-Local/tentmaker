@@ -1,0 +1,7 @@
+# Synthetic RFC 6598 decoy IPs and secret-redaction unit-test fixtures.
+.github/workflows/abuse.yml:100\.(64\.(77\.1|99\.2)|100\.100\.100)
+internal/*:100\.(64|100|127)\.
+scripts/abuse/*:100\.(64|100)\.
+internal/alerts/alerts_test.go:ghp_abcdefghijklmnopqrstuvwxyz0123456789
+internal/daemon/history_test.go:ghp_abcdefghijklmnopqrstuvwxyz0123456789
+internal/runs/runs_test.go:AKIAABCDEFGHIJKLMNOP

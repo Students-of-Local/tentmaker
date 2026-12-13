@@ -1,0 +1,13 @@
+name: privacy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    uses: Students-of-Local/.github/.github/workflows/public-privacy-gate.yml@main
