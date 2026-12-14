@@ -71,7 +71,7 @@ func startedRunner(t *testing.T) (*rig, *wrig, core.Job, string) {
 // saw it running. The grant was for a different job, now on another runner.
 func TestRecoverMissedGitHubJob(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []string{"own", "fork", "lent", "offered", "unseen"} {
+	for _, tc := range []string{"own", "fork", "lent", "offered", "unseen", "offer conflict", "running conflict", "ID conflict"} {
 		t.Run(tc, func(t *testing.T) {
 			r := newRig(t, runnerRepo(repoApp))
 			r.forge.LikeGitHub(true)
@@ -103,6 +103,14 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 				actual = offer
 			} else {
 				offer.RunnerID, offer.RunnerName, offer.Status = 81234, "other", "completed"
+				switch tc {
+				case "offer conflict":
+					offer.RunnerName = name
+				case "ID conflict":
+					offer.RunnerID = rec.RunnerID
+				case "running conflict":
+					r.addJob(repoApp, func(j *core.Job) { j.RunnerID = 81235; j.RunnerName = name; j.Status = "in_progress" })
+				}
 				r.forge.AddJob(offer)
 			}
 			if err := r.forge.Take(name, actual.ID); err != nil {
@@ -134,7 +142,7 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 				if !quarantine || len(got) != 0 || len(cancelled) != 1 || cancelled[0] != actual.RunID || len(b.devices["alpha"].Cleared) != 0 {
 					t.Fatalf("refused job: quarantine %v, reports %d, cancellations %v", quarantine, len(got), cancelled)
 				}
-			case "unseen":
+			case "unseen", "offer conflict", "running conflict", "ID conflict":
 				if !quarantine || len(got) != 0 || len(cancelled) != 0 {
 					t.Fatal("unknown job must stay quarantined")
 				}
@@ -144,7 +152,9 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 				}
 			}
 			reads := 1
-			if tc != "unseen" && tc != "offered" {
+			if tc == "running conflict" {
+				reads = 0
+			} else if tc == "own" || tc == "fork" || tc == "lent" {
 				reads++
 			}
 			if got := r.forge.Calls("JobByID"); got != reads {
@@ -181,20 +191,22 @@ func TestCompletedJobProof(t *testing.T) {
 					t.Fatal("mutex held across forge read")
 				}
 				b.mu.Unlock()
+				multi := tc == "other" || tc == "ambiguous" || tc == "error after match"
 				if id == 11 {
 					first = ctx
 					if d, ok := ctx.Deadline(); !ok || time.Until(d) > 2*time.Second {
 						t.Fatal("unbounded lookup")
 					}
-					return job, nil
-				}
-				if first != ctx || id != 12 {
+					if multi {
+						return job, nil
+					}
+				} else if first != ctx || id != 12 {
 					t.Fatal("lookups must share one deadline")
 				}
 				j := job
 				j.ID = id
 				switch tc {
-				case "match", "other":
+				case "other":
 					j.RunnerID++
 					j.RunnerName = "unrelated"
 				case "conflicting name":
@@ -220,7 +232,7 @@ func TestCompletedJobProof(t *testing.T) {
 				}
 				return j, nil
 			}}
-			if tc == "match" {
+			if tc != "other" && tc != "ambiguous" && tc != "error after match" {
 				repo.departed[1] = departedJob{}
 			}
 			got, ok, err := b.completedJob(bg, f, g, now)

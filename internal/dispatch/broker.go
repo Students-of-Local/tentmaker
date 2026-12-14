@@ -1601,6 +1601,13 @@ func (b *Broker) busyJob(ctx context.Context, f core.Forge, r grantRec, st core.
 	if err != nil {
 		return core.Job{}, false, err
 	}
+	if r.Ended && f.Name() == "github" {
+		for _, j := range jobs {
+			if contradictoryRunner(j, r) {
+				return core.Job{}, false, errors.New("running job has conflicting runner identity")
+			}
+		}
+	}
 	for _, j := range jobs {
 		if ranOn(j, r) {
 			return j, true, nil
@@ -1692,7 +1699,17 @@ func (b *Broker) endedJob(ctx context.Context, f core.Forge, r grantRec) (core.J
 	if err != nil {
 		return core.Job{}, false, err
 	}
+	if f.Name() == "github" && contradictoryRunner(j, r) {
+		return core.Job{}, false, errors.New("offered job has conflicting runner identity")
+	}
 	return j, ranOn(j, r), nil
+}
+
+// A conflicting observation is not a clean miss. It cannot be overridden
+// by another candidate that happens to match both fields.
+func contradictoryRunner(j core.Job, r grantRec) bool {
+	return j.RunnerID != 0 && r.RunnerID != 0 && j.RunnerName != "" && r.Name != "" &&
+		(j.RunnerID == r.RunnerID) != strings.EqualFold(j.RunnerName, r.Name)
 }
 
 // ranOn reports whether job j names runner r. Runner IDs decide when both
