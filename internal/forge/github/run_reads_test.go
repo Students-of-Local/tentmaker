@@ -126,13 +126,17 @@ func TestRunReadsPreserveRunningOrder(t *testing.T) {
 		first := make(chan struct{})
 		c := scanClient(2, func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "/2/jobs") {
-				close(first)
 				return scanReply(200, jobList(mkJob(20, 2, "in_progress", t0))), nil
 			}
 			<-first
 			return scanReply(200, jobList(mkJob(10, 1, "in_progress", t0))), nil
 		})
-		jobs, err := c.RunningJobs(t.Context(), "acme/app")
+		var jobs []core.Job
+		var err error
+		go func() { jobs, err = c.RunningJobs(t.Context(), "acme/app") }()
+		synctest.Wait() // Run 2 has finished while run 1 remains blocked.
+		close(first)
+		synctest.Wait()
 		if err != nil || len(jobs) != 2 || jobs[0].ID != 10 || jobs[1].ID != 20 {
 			t.Fatalf("jobs=%+v err=%v", jobs, err)
 		}
@@ -146,9 +150,14 @@ func TestRunReadsLateResponseCannotRestoreExhaustedBudget(t *testing.T) {
 		header := make(http.Header)
 		header.Set("X-RateLimit-Remaining", fmt.Sprint(n))
 		header.Set("X-RateLimit-Reset", fmt.Sprint(reset.Unix()))
-		h.c.noteRate(header)
+		h.c.noteRate(header, 0)
 	}
 	reset := t0.Add(time.Minute)
+	reply(399, reset)
+	reply(400, reset)
+	if h.c.CheapPolls() || h.c.PollDelay() <= 0 {
+		t.Fatal("late response disabled paced polling")
+	}
 	reply(0, reset)
 	reply(1, reset)
 	if !errors.Is(h.c.checkRate(), core.ErrRateLimited) {
@@ -157,7 +166,35 @@ func TestRunReadsLateResponseCannotRestoreExhaustedBudget(t *testing.T) {
 	h.advance(time.Minute)
 	reply(4999, reset.Add(time.Hour))
 	reply(0, reset)
-	if err := h.c.checkRate(); err != nil || !h.c.CheapPolls() {
+	stats := h.c.APIStats()
+	if err := h.c.checkRate(); err != nil || !h.c.CheapPolls() || stats.RateLeft != 4999 || !stats.RateReset.Equal(reset.Add(time.Hour)) {
 		t.Fatalf("previous window replaced the new budget: %v", err)
+	}
+}
+
+// Cancel after the response body has been read, as a failing sibling can do.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func TestRunReadsCanceledRateLimitStillPacesClient(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := scanClient(1, func(r *http.Request) (*http.Response, error) {
+		res := scanReply(429, map[string]string{"message": "rate limit"})
+		res.Header.Set("Retry-After", "60")
+		res.Header.Set("X-RateLimit-Remaining", "4500")
+		res.Body = cancelOnClose{res.Body, cancel}
+		return res, nil
+	})
+	_, err := c.QueuedJobs(ctx, "acme/app")
+	if !errors.Is(err, context.Canceled) || !errors.Is(c.checkRate(), core.ErrRateLimited) || c.PollDelay() != time.Minute {
+		t.Fatalf("scan=%v, cooldown=%v", err, c.PollDelay())
 	}
 }

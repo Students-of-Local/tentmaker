@@ -107,6 +107,7 @@ type Client struct {
 	runJobs  map[int64]runJobsEntry
 	jobReads chan struct{} // shared across repositories, queue scans and runner identification
 	rateLeft int           // -1 = unknown
+	rateSeq  uint64        // version of the last accepted quota reading
 	rateSet  time.Time
 	rateMax  int // X-RateLimit-Limit; 0 = unknown
 	// limitedUntil: a rate limit answer said to wait this long; calls fail
@@ -364,7 +365,7 @@ func CheapFloor(limit int) int {
 	return CheapPollMin
 }
 
-func (c *Client) noteRate(h http.Header) {
+func (c *Client) noteRate(h http.Header, started uint64) {
 	left := h.Get("X-RateLimit-Remaining")
 	if left == "" {
 		return
@@ -377,12 +378,15 @@ func (c *Client) noteRate(h http.Header) {
 	limit, _ := strconv.Atoi(h.Get("X-RateLimit-Limit"))
 	until := time.Unix(reset, 0)
 	c.mu.Lock()
-	// Concurrent responses can arrive out of order. Never reopen a
-	// spent window or replace a newer window with an older response.
-	if until.Before(c.rateSet) || (until.Equal(c.rateSet) && c.rateLeft == 0) {
+	// Overlapping requests can finish in reverse order. Allow a fresh
+	// sequential reading to correct the estimate, but never revive a
+	// spent window or increase its balance from an overlapping request.
+	staleIncrease := started != c.rateSeq && n > c.rateLeft
+	if until.Before(c.rateSet) || (until.Equal(c.rateSet) && (c.rateLeft == 0 || staleIncrease)) {
 		c.mu.Unlock()
 		return
 	}
+	c.rateSeq++
 	c.rateLeft = n
 	c.rateSet = until
 	c.rateMax = limit
@@ -449,9 +453,6 @@ func (c *Client) do(ctx context.Context, r request) (response, error) {
 		if wait > 0 && (resp.status == http.StatusForbidden || resp.status == http.StatusTooManyRequests) {
 			limited = wait // once waits on a 403 or 429 only for a rate limit
 		}
-		if ctx.Err() != nil {
-			return response{}, lastErr
-		}
 		if wait > InlineWait {
 			// A long rate limit wait isn't slept through here: that held the
 			// broker's whole tick for up to an hour (issue #23). The calls
@@ -463,6 +464,9 @@ func (c *Client) do(ctx context.Context, r request) (response, error) {
 			}
 			c.mu.Unlock()
 			return response{}, &RateLimitError{Forge: "github", Until: until, Err: lastErr}
+		}
+		if ctx.Err() != nil {
+			return response{}, lastErr
 		}
 		if wait < 0 || try == Tries-1 {
 			break
@@ -510,13 +514,14 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 		req.Header.Set("Content-Type", "application/json")
 	}
 	var cached etagEntry
+	c.mu.Lock()
+	started := c.rateSeq
 	if r.conditional {
-		c.mu.Lock()
 		cached = c.etags[r.path]
-		c.mu.Unlock()
-		if cached.etag != "" {
-			req.Header.Set("If-None-Match", cached.etag)
-		}
+	}
+	c.mu.Unlock()
+	if cached.etag != "" {
+		req.Header.Set("If-None-Match", cached.etag)
 	}
 	hc := httpsafe.Guard(c.http)
 	if r.noRedirect {
@@ -543,7 +548,7 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 	if err != nil {
 		return response{}, 0, fmt.Errorf("github: %s %s: read body: %s", r.method, cleanPath(r.path), c.redact(err.Error()))
 	}
-	c.noteRate(res.Header)
+	c.noteRate(res.Header, started)
 	c.mu.Lock()
 	c.stats.Requests++
 	if res.StatusCode == http.StatusNotModified {
