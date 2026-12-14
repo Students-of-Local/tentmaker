@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Students-of-Local/tentmaker/internal/core"
-	"github.com/Students-of-Local/tentmaker/internal/httpsafe"
 )
 
 type apiRepoRef struct {
@@ -130,7 +129,11 @@ func (c *Client) listRuns(ctx context.Context, rp, status string) ([]apiRun, err
 		if err := json.Unmarshal(b, &page); err != nil {
 			return 0, err
 		}
-		runs = append(runs, page.WorkflowRuns...)
+		if runs == nil {
+			runs = page.WorkflowRuns
+		} else {
+			runs = append(runs, page.WorkflowRuns...)
+		}
 		return len(page.WorkflowRuns), nil
 	})
 	return runs, err
@@ -154,7 +157,11 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 		if err := json.Unmarshal(b, &page); err != nil {
 			return 0, err
 		}
-		jobs = append(jobs, page.Jobs...)
+		if jobs == nil {
+			jobs = page.Jobs
+		} else {
+			jobs = append(jobs, page.Jobs...)
+		}
 		return len(page.Jobs), nil
 	})
 	if err != nil {
@@ -164,6 +171,67 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 	c.runJobs[run.ID] = runJobsEntry{repo: repo, fetched: now, updatedAt: run.UpdatedAt, jobs: jobs}
 	c.mu.Unlock()
 	return jobs, nil
+}
+
+type runRead struct {
+	run      *apiRun
+	throttle bool
+	jobs     []apiJob
+}
+
+// readJobs overlaps independent requests within the broker's deadline.
+// Take a slot before starting each goroutine, and keep each run's original
+// position so completion order never changes job priority or provenance.
+func (c *Client) readJobs(ctx context.Context, repo, rp string, reads []runRead, now time.Time) error {
+	// An idle poll has nothing to schedule. A single read still shares the
+	// client limit but needs no worker, child context or wait group.
+	switch len(reads) {
+	case 0:
+		return context.Cause(ctx)
+	case 1:
+		select {
+		case c.jobReads <- struct{}{}:
+			defer func() { <-c.jobReads }()
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		item := &reads[0]
+		var err error
+		item.jobs, err = c.jobsOf(ctx, repo, rp, *item.run, now, item.throttle)
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	for i := range reads {
+		select {
+		case c.jobReads <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return context.Cause(ctx)
+		}
+		wg.Go(func() {
+			defer func() { <-c.jobReads }()
+			if ctx.Err() != nil {
+				return
+			}
+			item := &reads[i]
+			jobs, err := c.jobsOf(ctx, repo, rp, *item.run, now, item.throttle)
+			if err != nil {
+				cancel(err)
+				return
+			}
+			item.jobs = jobs
+		})
+	}
+	wg.Wait()
+	return context.Cause(ctx)
 }
 
 // forgetRuns drops cached job lists (and their ETag bodies) of repo's runs
@@ -183,6 +251,28 @@ func (c *Client) forgetRuns(repo, rp string, keep map[int64]bool) {
 	}
 }
 
+// listBoth reads the two status lists in parallel. The caller supplies
+// priority order, which determines the winning copy of a duplicate run.
+func (c *Client) listBoth(ctx context.Context, rp string, first, second string) ([2][]apiRun, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	read := func(status string) []apiRun {
+		runs, err := c.listRuns(ctx, rp, status)
+		if err != nil {
+			cancel(err)
+		}
+		return runs
+	}
+	var other struct {
+		wg   sync.WaitGroup
+		runs []apiRun
+	}
+	other.wg.Go(func() { other.runs = read(second) })
+	runs := read(first)
+	other.wg.Wait()
+	return [2][]apiRun{runs, other.runs}, context.Cause(ctx)
+}
+
 // QueuedJobs lists jobs waiting for a runner, oldest first. It reads queued
 // and in-progress runs (a run is in progress while its later jobs still
 // queue), skipping runs that started more than 24 h ago.
@@ -194,26 +284,14 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 	now := c.now()
 	seen := map[int64]bool{}
 	jobSeen := map[int64]bool{}
-	var out []core.Job
-	// Both lists at once: a poll takes one round trip, not two.
-	statuses := []string{"queued", "in_progress"}
-	lists := make([][]apiRun, len(statuses))
-	errs := make([]error, len(statuses))
-	var wg sync.WaitGroup
-	for i, status := range statuses {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			lists[i], errs[i] = c.listRuns(ctx, rp, status)
-		}()
+	var reads []runRead
+	lists, err := c.listBoth(ctx, rp, "queued", "in_progress")
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
-	for i, status := range statuses {
-		runs, err := lists[i], errs[i]
-		if err != nil {
-			return nil, err
-		}
-		for _, run := range runs {
+	for i, runs := range lists {
+		for k := range runs {
+			run := &runs[k]
 			started := parseTime(run.RunStartedAt)
 			if started.IsZero() {
 				started = parseTime(run.CreatedAt)
@@ -225,20 +303,26 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 				continue
 			}
 			seen[run.ID] = true
-			jobs, err := c.jobsOf(ctx, repo, rp, run, now, status == "in_progress")
-			if err != nil {
-				return nil, err
+			reads = append(reads, runRead{run: run, throttle: i == 1})
+		}
+	}
+	if err := c.readJobs(ctx, repo, rp, reads, now); err != nil {
+		return nil, err
+	}
+	var out []core.Job
+	for _, item := range reads {
+		for _, j := range item.jobs {
+			if j.Status != "queued" || jobSeen[j.ID] {
+				continue
 			}
-			for _, j := range jobs {
-				if j.Status != "queued" || jobSeen[j.ID] {
-					continue
-				}
-				jobSeen[j.ID] = true
-				out = append(out, toJob(repo, run, j))
-			}
+			jobSeen[j.ID] = true
+			out = append(out, toJob(repo, *item.run, j))
 		}
 	}
 	c.forgetRuns(repo, rp, seen)
+	if len(out) < 2 {
+		return out, nil
+	}
 	sort.SliceStable(out, func(a, b int) bool {
 		if !out[a].CreatedAt.Equal(out[b].CreatedAt) {
 			return out[a].CreatedAt.Before(out[b].CreatedAt)
@@ -451,41 +535,29 @@ func (c *Client) RunningJobs(ctx context.Context, repo string) ([]core.Job, erro
 	if err != nil {
 		return nil, err
 	}
-	statuses := []string{"in_progress", "queued"}
-	lists := make([][]apiRun, len(statuses))
-	errs := make([]error, len(statuses))
-	var wg sync.WaitGroup
-	for i, status := range statuses {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			lists[i], errs[i] = c.listRuns(ctx, rp, status)
-		}()
+	lists, err := c.listBoth(ctx, rp, "in_progress", "queued")
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
-	var runs []apiRun
+	var reads []runRead
 	seen := map[int64]bool{}
-	for i := range statuses {
-		if errs[i] != nil {
-			return nil, errs[i]
-		}
-		for _, run := range lists[i] {
+	for _, runs := range lists {
+		for k := range runs {
+			run := &runs[k]
 			if !seen[run.ID] {
 				seen[run.ID] = true
-				runs = append(runs, run)
+				reads = append(reads, runRead{run: run})
 			}
 		}
 	}
+	if err := c.readJobs(ctx, repo, rp, reads, c.now()); err != nil {
+		return nil, err
+	}
 	var out []core.Job
-	now := c.now()
-	for _, run := range runs {
-		jobs, err := c.jobsOf(ctx, repo, rp, run, now, false)
-		if err != nil {
-			return nil, err
-		}
-		for _, j := range jobs {
+	for _, item := range reads {
+		for _, j := range item.jobs {
 			if j.Status == "in_progress" {
-				out = append(out, toJob(repo, run, j))
+				out = append(out, toJob(repo, *item.run, j))
 			}
 		}
 	}
@@ -605,11 +677,7 @@ func (c *Client) jobLog(ctx context.Context, p string, maxLog int64) ([]byte, er
 		return nil, fmt.Errorf("github: job log: %s", c.redact(err.Error()))
 	}
 	req.Header.Set("User-Agent", userAgent)
-	hc := httpsafe.Guard(c.http)
-	if hc.Timeout == 0 {
-		hc.Timeout = HTTPTimeout
-	}
-	lr, err := hc.Do(req)
+	lr, err := c.http.Do(req)
 	if err != nil {
 		return nil, errors.New("github: job log: fetch failed") // the URL is signed; keep it out
 	}
