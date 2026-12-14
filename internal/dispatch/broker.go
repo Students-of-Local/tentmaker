@@ -99,8 +99,9 @@ type repoState struct {
 	next     time.Time
 	lastPoll time.Time
 	lastErr  string
-	queued   []core.Job   // runner mode: the last poll, oldest first
-	heads    []*checkHead // checks mode: commits to test
+	departed [4]departedJob // GitHub lookup hints, never persisted
+	queued   []core.Job     // runner mode: the last poll, oldest first
+	heads    []*checkHead   // checks mode: commits to test
 	// active is when the repo last had something new or waiting (pollHot).
 	active time.Time
 	// seen is the last poll's head SHAs or queued job IDs, to tell a
@@ -1414,7 +1415,6 @@ func (b *Broker) pollRunner(ctx context.Context, r *repoState, now time.Time) {
 	}
 	sort.SliceStable(jobs, func(i, k int) bool { return jobs[i].CreatedAt.Before(jobs[k].CreatedAt) })
 	b.mu.Lock()
-	r.queued, r.lastErr = jobs, ""
 	busy := false
 	live := map[string]bool{}
 	var keys []string
@@ -1427,6 +1427,10 @@ func (b *Broker) pollRunner(ctx context.Context, r *repoState, now time.Time) {
 	}
 	seen := strings.Join(keys, ",")
 	changed := seen != r.seen
+	if changed && r.kind == "github" {
+		r.rememberDepartures(live, now)
+	}
+	r.queued, r.lastErr = jobs, ""
 	r.seen = seen
 	for k := range b.noted {
 		if strings.HasPrefix(k, r.forge+":"+r.cfg.Name+":") && !live[k] {
@@ -1605,26 +1609,127 @@ func (b *Broker) busyJob(ctx context.Context, f core.Forge, r grantRec, st core.
 	return core.Job{}, false, nil
 }
 
-// endedJob finds the job a runner that is gone at the forge ran: still
-// listed as running, or the job it was granted for when that job names it.
-// A runner that took another job and ended between two checks is not found.
-func (b *Broker) endedJob(ctx context.Context, f core.Forge, r grantRec) (core.Job, bool, error) {
-	if j, ok, err := b.busyJob(ctx, f, r, core.RunnerStatus{}); err != nil || ok {
-		return j, ok, err
+// A disappearance is only a lookup hint. Never use queue metadata to
+// identify a job, clear a cache or make a trust decision.
+type departedJob struct {
+	id int64
+	at time.Time
+}
+
+func (r *repoState) rememberDepartures(live map[string]bool, now time.Time) {
+	for _, j := range r.queued {
+		if j.ID <= 0 || live[j.Key()] {
+			continue
+		}
+		// Move a requeued ID to the front instead of retaining it twice.
+		i := 0
+		for i < len(r.departed)-1 && r.departed[i].id != j.ID {
+			i++
+		}
+		copy(r.departed[1:i+1], r.departed[:i])
+		r.departed[0] = departedJob{j.ID, now}
 	}
-	if r.Job.ID == 0 {
+}
+
+// completedJob is a last check before quarantining a vanished GitHub
+// runner. Tick serializes verdicts. All candidate reads share one deadline.
+func (b *Broker) completedJob(ctx context.Context, f core.Forge, r grantRec, now time.Time) (core.Job, bool, error) {
+	if f.Name() != "github" || r.RunnerID <= 0 || r.Name == "" || r.Granted.IsZero() {
 		return core.Job{}, false, nil
 	}
-	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	b.mu.Lock()
+	repo := b.repoLocked(r.Forge, r.Repo)
+	if repo == nil || repo.kind != "github" {
+		b.mu.Unlock()
+		return core.Job{}, false, nil
+	}
+	hints := repo.departed
+	b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	var match core.Job
+	for _, h := range hints {
+		if h.id <= 0 || h.id == r.Job.ID || h.at.Before(r.Granted) || h.at.After(now) || now.Sub(h.at) >= 2*time.Minute {
+			continue
+		}
+		j, err := f.JobByID(ctx, r.Repo, h.id)
+		if err != nil {
+			return core.Job{}, false, err
+		}
+		if ctx.Err() != nil {
+			return core.Job{}, false, ctx.Err()
+		}
+		if j.ID != h.id || j.RunID <= 0 || j.Repo != r.Repo || j.Forge != f.Name() || j.RunnerID <= 0 || j.RunnerName == "" {
+			return core.Job{}, false, nil
+		}
+		if j.RunnerID != r.RunnerID && !strings.EqualFold(j.RunnerName, r.Name) {
+			continue
+		}
+		if j.RunnerID != r.RunnerID || j.RunnerName != r.Name || j.Status != "completed" || match.ID != 0 {
+			return core.Job{}, false, nil
+		}
+		match = j
+	}
+	return match, match.ID != 0, nil
+}
+
+// endedJob checks running jobs and the offer first. Keep that evidence
+// until the final check so a job cannot change runners between reads.
+func (b *Broker) endedJob(ctx context.Context, f core.Forge, r grantRec, now time.Time) (core.Job, bool, error) {
+	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	running, err := f.RunningJobs(fctx, r.Repo)
+	cancel()
+	if err != nil {
+		return core.Job{}, false, err
+	}
+	github := f.Name() == "github"
+	for _, j := range running {
+		if github && invalidAssignment(j, r) {
+			return core.Job{}, false, errors.New("running job has incomplete or conflicting runner identity")
+		}
+		if ranOn(j, r) {
+			return j, true, nil
+		}
+	}
+	if r.Job.ID <= 0 {
+		return core.Job{}, false, nil
+	}
+	fctx, cancel = context.WithTimeout(ctx, forgeTimeout)
 	j, err := f.JobByID(fctx, r.Repo, r.Job.ID)
+	cancel()
 	if errors.Is(err, core.ErrNotFound) {
 		return core.Job{}, false, nil
 	}
 	if err != nil {
 		return core.Job{}, false, err
 	}
-	return j, ranOn(j, r), nil
+	if !github {
+		return j, ranOn(j, r), nil
+	}
+	unassigned := j.Status == "queued" && j.RunnerID == 0 && j.RunnerName == ""
+	if j.ID != r.Job.ID || (!unassigned && invalidAssignment(j, r)) {
+		return core.Job{}, false, errors.New("offered job has incomplete or conflicting runner identity")
+	}
+	if ranOn(j, r) {
+		return j, true, nil
+	}
+	if now.Sub(r.EndedAt) < identifyTimeout {
+		return core.Job{}, false, nil
+	}
+	match, ok, err := b.completedJob(ctx, f, r, now)
+	if ok {
+		for _, seen := range running {
+			if seen.ID == match.ID {
+				return core.Job{}, false, errors.New("completed job was running on another runner")
+			}
+		}
+	}
+	return match, ok, err
+}
+
+// One matching field and one disagreement is a conflict, not a miss.
+func invalidAssignment(j core.Job, r grantRec) bool {
+	return j.ID <= 0 || j.RunnerID <= 0 || j.RunnerName == "" || (j.RunnerID == r.RunnerID) != strings.EqualFold(j.RunnerName, r.Name)
 }
 
 // ranOn reports whether job j names runner r. Runner IDs decide when both
@@ -1792,7 +1897,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		}
 		settle()
 	default:
-		j, ok, err := b.endedJob(ctx, f, r)
+		j, ok, err := b.endedJob(ctx, f, r, now)
 		if err != nil || !ok {
 			if err != nil {
 				b.noteErr(r.Repo, "read ended runner's job", err)
