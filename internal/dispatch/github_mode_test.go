@@ -199,3 +199,39 @@ func TestWorkerEndsDuringIdentification(t *testing.T) {
 		})
 	}
 }
+
+type inspectDeletion struct {
+	*fakeforge.Forge
+	beforeDelete func()
+}
+
+func (f inspectDeletion) DeleteRunner(ctx context.Context, repo string, id int64) error {
+	f.beforeDelete()
+	return f.Forge.DeleteRunner(ctx, repo, id)
+}
+
+func TestVerdictKeepsGrantThroughRunnerCleanup(t *testing.T) {
+	t.Parallel()
+	r, _, job, name := startedRunner(t)
+	if err := r.forge.Take(name, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	b := r.broker
+	b.o.Reports = &reports{}
+	rec := b.grants[name]
+	now := r.clk.Now()
+	b.mu.Lock()
+	b.endLocked(rec, now)
+	b.mu.Unlock()
+	deletes := 0
+	f := inspectDeletion{r.forge, func() {
+		deletes++
+		if b.grants[name] != rec || !rec.Settled || len(b.reports) != 0 || len(b.devices["alpha"].Cleared) != 0 {
+			t.Fatal("verdict must finish runner cleanup before releasing the grant")
+		}
+	}}
+	b.verdict(bg, f, rec, *rec, now)
+	if deletes != 1 || b.grants[name] != nil || len(b.reports) != 1 || b.reports[0].rep.JobID != job.ID || len(b.devices["alpha"].Cleared) != 1 {
+		t.Fatal("verdict did not finish the identified runner exactly once")
+	}
+}
