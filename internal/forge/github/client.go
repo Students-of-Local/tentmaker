@@ -407,13 +407,16 @@ func (c *Client) noteRate(h http.Header, started uint64) {
 	for i := range c.rates {
 		w := &c.rates[i]
 		if w.reset.Equal(until) {
-			// Only a sequential request may correct a balance upwards.
-			if w.left == 0 || (started < w.seq && n > w.left) {
+			if w.left == 0 {
 				return
 			}
-			// A partial or late reading must not lower the pacing threshold.
-			if limit == 0 || started < w.seq {
+			// Overlapping replies can tighten either bound independently.
+			// A sequential correction can relax both.
+			if started < w.seq {
+				n = min(n, w.left)
 				limit = max(limit, w.limit)
+			} else if limit == 0 {
+				limit = w.limit
 			}
 			slot = w
 			break

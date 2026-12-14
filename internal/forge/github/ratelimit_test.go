@@ -268,3 +268,41 @@ func TestInvalidQuotaHeadersDoNotReplacePressure(t *testing.T) {
 		t.Fatal("lost valid Retry-After")
 	}
 }
+
+func TestOverlappingBalanceAndLimitInEitherOrder(t *testing.T) {
+	for _, smallFirst := range []bool{false, true} {
+		c := newHarness(t).c
+		reset := t0.Add(time.Hour)
+		a, b := reading(650, reset), reading(800, reset)
+		a.Set("X-RateLimit-Limit", "1000")
+		if !smallFirst {
+			a, b = b, a
+		}
+		c.noteRate(a, 0)
+		c.noteRate(b, 0)
+		s := c.APIStats()
+		if c.CheapPolls() || c.PollDelay() != 32*time.Second || s.RateLeft != 650 || s.RateLimit != 5000 {
+			t.Fatalf("small first %t: %+v, delay %v", smallFirst, s, c.PollDelay())
+		}
+	}
+}
+
+func TestOverflowAndExplicitCooldown(t *testing.T) {
+	for _, wait := range []time.Duration{9 * time.Minute, 11 * time.Minute} {
+		h := newHarness(t)
+		c := h.c
+		c.limitedUntil = t0.Add(wait)
+		for i := 1; i <= 10; i++ {
+			c.noteRate(reading(0, t0.Add(time.Duration(i)*time.Minute)), 0)
+		}
+		early, late := min(wait, 10*time.Minute), max(wait, 10*time.Minute)
+		h.advance(early)
+		if !errors.Is(c.checkRate(), core.ErrRateLimited) || c.PollDelay() != late-early || c.CheapPolls() {
+			t.Fatalf("resumed after %v, want %v", early, late)
+		}
+		h.advance(late - early)
+		if c.checkRate() != nil || c.PollDelay() != 0 || !c.CheapPolls() {
+			t.Fatalf("still blocked after %v", late)
+		}
+	}
+}
