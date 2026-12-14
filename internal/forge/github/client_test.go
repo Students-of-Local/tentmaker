@@ -222,7 +222,9 @@ func TestRateLimitLowPacesInsteadOfWaiting(t *testing.T) {
 func TestRateLimitUsedUpFailsFast(t *testing.T) {
 	h := newHarness(t)
 	h.f.json("GET", "/repos/acme/app/actions/runners/5", 200, map[string]any{"status": "online"})
-	h.c.rateLeft, h.c.rateSet, h.c.rateMax = 0, t0.Add(time.Hour), 1000
+	hdr := reading(0, t0.Add(time.Hour))
+	hdr.Set("X-RateLimit-Limit", "1000")
+	h.c.noteRate(hdr, 0)
 	_, err := h.c.Runner(context.Background(), "acme/app", 5)
 	if !errors.Is(err, core.ErrRateLimited) {
 		t.Fatalf("want core.ErrRateLimited, got %v", err)
