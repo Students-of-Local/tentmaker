@@ -1573,7 +1573,7 @@ func (b *Broker) watch(ctx context.Context, f core.Forge, rec *grantRec, r grant
 		b.unidentified(ctx, f, rec, r, busySince, now, "no running job names this runner")
 		return
 	}
-	b.tookLocked(rec, j)
+	b.tookLocked(rec, r, j)
 	if why := takenRefusal(r, j); why != "" {
 		b.forkCaught(ctx, f, rec, r, j, why)
 		return
@@ -1637,12 +1637,18 @@ func ranOn(j core.Job, r grantRec) bool {
 }
 
 // tookLocked records the job a runner took. A same-repo job settles it.
-func (b *Broker) tookLocked(rec *grantRec, j core.Job) {
+func (b *Broker) tookLocked(rec *grantRec, snapshot grantRec, j core.Job) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	rec.TookJob, rec.TookRun, rec.Identified, rec.Fork = j.ID, j.RunID, true, j.FromFork
 	rec.TookEvent, rec.TookBranch = j.Event, j.HeadBranch
 	rec.Settled = takenRefusal(*rec, j) == ""
+	// A worker can report completion while watch reads the forge. Finish
+	// that grant with the identity we just proved, before another poll
+	// sees a vanished runner. A verdict already owns its own cleanup.
+	if !snapshot.Ended && rec.Ended && rec.Settled && b.grants[rec.Name] == rec {
+		b.endLocked(rec, rec.EndedAt)
+	}
 }
 
 func (b *Broker) unidentified(ctx context.Context, f core.Forge, rec *grantRec, r grantRec, busySince, now time.Time, why string) {
@@ -1778,7 +1784,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 			}
 			return
 		}
-		b.tookLocked(rec, j)
+		b.tookLocked(rec, r, j)
 		if why := takenRefusal(r, j); why != "" {
 			b.forkCaught(ctx, f, rec, r, j, why)
 		} else {
@@ -1796,7 +1802,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 			}
 			return
 		}
-		b.tookLocked(rec, j)
+		b.tookLocked(rec, r, j)
 		if why := takenRefusal(r, j); why != "" {
 			b.forkCaught(ctx, f, rec, r, j, why)
 		} else {

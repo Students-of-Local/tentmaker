@@ -1,10 +1,12 @@
 package dispatch
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 // TestRunnerModeLikeGitHub runs the broker's runner-mode tests again
@@ -124,5 +126,76 @@ func TestUnseenOtherJobLikeGitHubQuarantines(t *testing.T) {
 	r.run(40*time.Second, 2*time.Second)
 	if d := r.device("alpha"); !d.Quarantined {
 		t.Fatalf("device not quarantined after an unidentified job: %+v", d)
+	}
+}
+
+// End the worker after the forge takes its snapshot but before the broker
+// receives it. No sleep or scheduler luck is needed to hit this ordering.
+type endDuringRead struct {
+	*fakeforge.Forge
+	end func()
+}
+
+func (f endDuringRead) RunningJobs(ctx context.Context, repo string) ([]core.Job, error) {
+	jobs, err := f.Forge.RunningJobs(ctx, repo)
+	f.end()
+	return jobs, err
+}
+
+func TestWorkerEndsDuringIdentification(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []string{"allowed", "fork", "replaced"} {
+		t.Run(tc, func(t *testing.T) {
+			r, _, offered, name := startedRunner(t)
+			actual := r.addJob(repoApp, func(j *core.Job) { j.RunID = 777; j.Event = "push"; j.FromFork = tc == "fork" })
+			if err := r.forge.Take(name, actual.ID); err != nil {
+				t.Fatal(err)
+			}
+			b := r.broker
+			b.o.Reports = &reports{}
+			rec := b.grants[name]
+			replacement := *rec
+			now := r.clk.Now().Add(monitorEvery)
+			ended := now.Add(time.Second)
+			f := endDuringRead{r.forge, func() {
+				r.forge.Finish(name)
+				b.mu.Lock()
+				defer b.mu.Unlock()
+				b.endLocked(rec, ended)
+				if tc == "replaced" {
+					b.grants[name] = &replacement
+				}
+			}}
+			before := r.forge.Calls(fakeforge.MRunner)
+			b.watch(bg, f, rec, *rec, now)
+			if !rec.Ended || offered.ID == actual.ID {
+				t.Fatal("did not overlap completion with identification of a different job")
+			}
+			if tc == "replaced" {
+				if b.grants[name] != &replacement || replacement.Identified || len(b.reports) != 0 || len(b.devices["alpha"].Cleared) != 0 {
+					t.Fatal("late result affected a replacement grant")
+				}
+				return
+			}
+			b.monitor(bg, ended.Add(identifyTimeout))
+			if b.grants[name] != nil {
+				t.Fatal("ended grant still present")
+			}
+			if tc == "fork" {
+				if got := r.forge.Cancelled(repoApp); len(got) != 1 || got[0] != actual.RunID || !r.device("alpha").Quarantined || len(b.reports) != 0 || len(b.devices["alpha"].Cleared) != 0 {
+					t.Fatalf("fork was not isolated, cancellations %v", got)
+				}
+				return
+			}
+			if r.device("alpha").Quarantined || r.forge.Calls(fakeforge.MRunner)-before != 1 {
+				t.Fatal("broker rechecked or quarantined a runner after identifying its job")
+			}
+			if len(b.reports) != 1 || b.reports[0].rep.JobID != actual.ID || b.reports[0].rep.RunID != actual.RunID || !b.reports[0].rep.EndedAt.Equal(ended) {
+				t.Fatalf("want exactly one report for actual job %d at worker end", actual.ID)
+			}
+			if got := b.devices["alpha"].Cleared; len(got) != 1 || got[0].Name != name {
+				t.Fatalf("unexpected clearances %v", got)
+			}
+		})
 	}
 }
