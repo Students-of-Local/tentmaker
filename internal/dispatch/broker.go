@@ -1601,13 +1601,6 @@ func (b *Broker) busyJob(ctx context.Context, f core.Forge, r grantRec, st core.
 	if err != nil {
 		return core.Job{}, false, err
 	}
-	if r.Ended && f.Name() == "github" {
-		for _, j := range jobs {
-			if contradictoryRunner(j, r) {
-				return core.Job{}, false, errors.New("running job has conflicting runner identity")
-			}
-		}
-	}
 	for _, j := range jobs {
 		if ranOn(j, r) {
 			return j, true, nil
@@ -1680,36 +1673,63 @@ func (b *Broker) completedJob(ctx context.Context, f core.Forge, r grantRec, now
 	return match, match.ID != 0, nil
 }
 
-// endedJob finds the job a runner that is gone at the forge ran: still
-// listed as running, or the job it was granted for when that job names it.
-// A runner that took another job and ended between two checks is not found.
-func (b *Broker) endedJob(ctx context.Context, f core.Forge, r grantRec) (core.Job, bool, error) {
-	if j, ok, err := b.busyJob(ctx, f, r, core.RunnerStatus{}); err != nil || ok {
-		return j, ok, err
+// endedJob checks running jobs and the offer first. Keep that evidence
+// until the final check so a job cannot change runners between reads.
+func (b *Broker) endedJob(ctx context.Context, f core.Forge, r grantRec, now time.Time) (core.Job, bool, error) {
+	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	running, err := f.RunningJobs(fctx, r.Repo)
+	cancel()
+	if err != nil {
+		return core.Job{}, false, err
 	}
-	if r.Job.ID == 0 {
+	github := f.Name() == "github"
+	for _, j := range running {
+		if github && invalidAssignment(j, r) {
+			return core.Job{}, false, errors.New("running job has incomplete or conflicting runner identity")
+		}
+		if ranOn(j, r) {
+			return j, true, nil
+		}
+	}
+	if r.Job.ID <= 0 {
 		return core.Job{}, false, nil
 	}
-	fctx, cancel := context.WithTimeout(ctx, forgeTimeout)
-	defer cancel()
+	fctx, cancel = context.WithTimeout(ctx, forgeTimeout)
 	j, err := f.JobByID(fctx, r.Repo, r.Job.ID)
+	cancel()
 	if errors.Is(err, core.ErrNotFound) {
 		return core.Job{}, false, nil
 	}
 	if err != nil {
 		return core.Job{}, false, err
 	}
-	if f.Name() == "github" && contradictoryRunner(j, r) {
-		return core.Job{}, false, errors.New("offered job has conflicting runner identity")
+	if !github {
+		return j, ranOn(j, r), nil
 	}
-	return j, ranOn(j, r), nil
+	unassigned := j.Status == "queued" && j.RunnerID == 0 && j.RunnerName == ""
+	if j.ID != r.Job.ID || (!unassigned && invalidAssignment(j, r)) {
+		return core.Job{}, false, errors.New("offered job has incomplete or conflicting runner identity")
+	}
+	if ranOn(j, r) {
+		return j, true, nil
+	}
+	if now.Sub(r.EndedAt) < identifyTimeout {
+		return core.Job{}, false, nil
+	}
+	match, ok, err := b.completedJob(ctx, f, r, now)
+	if ok {
+		for _, seen := range running {
+			if seen.ID == match.ID {
+				return core.Job{}, false, errors.New("completed job was running on another runner")
+			}
+		}
+	}
+	return match, ok, err
 }
 
-// A conflicting observation is not a clean miss. It cannot be overridden
-// by another candidate that happens to match both fields.
-func contradictoryRunner(j core.Job, r grantRec) bool {
-	return j.RunnerID != 0 && r.RunnerID != 0 && j.RunnerName != "" && r.Name != "" &&
-		(j.RunnerID == r.RunnerID) != strings.EqualFold(j.RunnerName, r.Name)
+// One matching field and one disagreement is a conflict, not a miss.
+func invalidAssignment(j core.Job, r grantRec) bool {
+	return j.ID <= 0 || j.RunnerID <= 0 || j.RunnerName == "" || (j.RunnerID == r.RunnerID) != strings.EqualFold(j.RunnerName, r.Name)
 }
 
 // ranOn reports whether job j names runner r. Runner IDs decide when both
@@ -1871,10 +1891,7 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		}
 		settle()
 	default:
-		j, ok, err := b.endedJob(ctx, f, r)
-		if err == nil && !ok && now.Sub(r.EndedAt) >= identifyTimeout {
-			j, ok, err = b.completedJob(ctx, f, r, now)
-		}
+		j, ok, err := b.endedJob(ctx, f, r, now)
 		if err != nil || !ok {
 			if err != nil {
 				b.noteErr(r.Repo, "read ended runner's job", err)

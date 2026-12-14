@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Students-of-Local/tentmaker/internal/core"
+	fakeforge "github.com/Students-of-Local/tentmaker/internal/forge/fake"
 )
 
 // TestRunnerModeLikeGitHub runs the broker's runner-mode tests again
@@ -67,11 +68,20 @@ func startedRunner(t *testing.T) (*rig, *wrig, core.Job, string) {
 	return r, w, j, names[0]
 }
 
+type inconsistentList struct {
+	*fakeforge.Forge
+	observed core.Job
+}
+
+func (f inconsistentList) RunningJobs(context.Context, string) ([]core.Job, error) {
+	return []core.Job{f.observed}, nil
+}
+
 // The job disappeared from a successful queue poll before any monitor
 // saw it running. The grant was for a different job, now on another runner.
 func TestRecoverMissedGitHubJob(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []string{"own", "fork", "lent", "offered", "unseen", "offer conflict", "running conflict", "ID conflict"} {
+	for _, tc := range []string{"own", "fork", "lent", "offered", "unassigned", "unseen", "offer conflict", "running conflict", "ID conflict", "no offer name", "no offer ID", "no running name", "no running ID", "changed runner"} {
 		t.Run(tc, func(t *testing.T) {
 			r := newRig(t, runnerRepo(repoApp))
 			r.forge.LikeGitHub(true)
@@ -104,6 +114,22 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 			} else {
 				offer.RunnerID, offer.RunnerName, offer.Status = 81234, "other", "completed"
 				switch tc {
+				case "unassigned":
+					offer.RunnerID, offer.RunnerName, offer.Status = 0, "", "queued"
+				case "no offer name":
+					offer.RunnerName = ""
+				case "no offer ID":
+					offer.RunnerID = 0
+				case "changed runner", "no running name", "no running ID":
+					other := actual
+					other.Status, other.RunnerID, other.RunnerName = "in_progress", 81235, "other"
+					if tc == "no running name" {
+						other.RunnerName = ""
+					}
+					if tc == "no running ID" {
+						other.RunnerID = 0
+					}
+					b.o.Forges["github"] = inconsistentList{r.forge, other}
 				case "offer conflict":
 					offer.RunnerName = name
 				case "ID conflict":
@@ -142,7 +168,7 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 				if !quarantine || len(got) != 0 || len(cancelled) != 1 || cancelled[0] != actual.RunID || len(b.devices["alpha"].Cleared) != 0 {
 					t.Fatalf("refused job: quarantine %v, reports %d, cancellations %v", quarantine, len(got), cancelled)
 				}
-			case "unseen", "offer conflict", "running conflict", "ID conflict":
+			case "unseen", "offer conflict", "running conflict", "ID conflict", "no offer name", "no offer ID", "no running name", "no running ID", "changed runner":
 				if !quarantine || len(got) != 0 || len(cancelled) != 0 {
 					t.Fatal("unknown job must stay quarantined")
 				}
@@ -152,9 +178,9 @@ func TestRecoverMissedGitHubJob(t *testing.T) {
 				}
 			}
 			reads := 1
-			if tc == "running conflict" {
+			if tc == "no running name" || tc == "no running ID" || tc == "running conflict" {
 				reads = 0
-			} else if tc == "own" || tc == "fork" || tc == "lent" {
+			} else if tc == "changed runner" || tc == "own" || tc == "fork" || tc == "lent" || tc == "unassigned" {
 				reads++
 			}
 			if got := r.forge.Calls("JobByID"); got != reads {
@@ -241,6 +267,23 @@ func TestCompletedJobProof(t *testing.T) {
 				t.Fatalf("job %d, ok %v, err %v", got.ID, ok, err)
 			}
 		})
+	}
+}
+
+func TestCancelledCompletionRead(t *testing.T) {
+	r, _, _, name := startedRunner(t)
+	b := r.broker
+	g := *b.grants[name]
+	now := r.clk.Now()
+	b.repoLocked(g.Forge, g.Repo).departed = [4]departedJob{{99, now}}
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	f := lookupEvidence{r.forge, func(context.Context, int64) (core.Job, error) {
+		cancel()
+		return core.Job{Forge: g.Forge, Repo: g.Repo, ID: 99, RunID: 1, RunnerID: g.RunnerID, RunnerName: name, Status: "completed"}, nil
+	}}
+	if _, ok, err := b.completedJob(ctx, f, g, now); ok || err != context.Canceled {
+		t.Fatal("accepted a result after cancellation")
 	}
 }
 
