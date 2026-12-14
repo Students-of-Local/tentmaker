@@ -115,3 +115,156 @@ func TestRateLimitWait(t *testing.T) {
 		}
 	}
 }
+
+func reading(left int, reset time.Time) http.Header {
+	h := make(http.Header)
+	h.Set("X-RateLimit-Remaining", strconv.Itoa(left))
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+	h.Set("X-RateLimit-Limit", "5000")
+	return h
+}
+
+// The brokers showed 4699 left with a later reset even while the queue
+// endpoint was refusing reads. Reproduce both arrival orders.
+func TestEarlierLiveResetPacesPolling(t *testing.T) {
+	for _, lowFirst := range []bool{false, true} {
+		h := newHarness(t)
+		c := h.c
+		early, late := t0.Add(17*time.Minute), t0.Add(39*time.Minute)
+		low, high := reading(300, early), reading(4699, late)
+		if lowFirst {
+			low, high = high, low
+		}
+		c.noteRate(high, 0)
+		c.noteRate(low, 0)
+		s := c.APIStats()
+		if c.CheapPolls() || c.PollDelay() != 40800*time.Millisecond || s.RateLeft != 300 || !s.RateReset.Equal(early) || c.checkRate() != nil {
+			t.Fatalf("low first %t: stats %+v, delay %v", lowFirst, s, c.PollDelay())
+		}
+		c.noteRate(reading(0, early), c.rateSeq)
+		c.noteRate(reading(4800, late), c.rateSeq)
+		if !errors.Is(c.checkRate(), core.ErrRateLimited) || c.PollDelay() != 17*time.Minute || c.APIStats().RateLeft != 0 {
+			t.Fatal("a later reset hid exhaustion")
+		}
+		h.advance(17 * time.Minute)
+		c.noteRate(reading(0, early), 0)
+		if !c.CheapPolls() || c.PollDelay() != 0 || c.APIStats().RateLeft != 4800 || c.checkRate() != nil {
+			t.Fatal("expired observation displaced live balance")
+		}
+	}
+}
+
+func TestDistinctResetsHoldIndependentDeadlines(t *testing.T) {
+	h := newHarness(t)
+	c := h.c
+	c.noteRate(reading(0, t0.Add(20*time.Second)), 0)
+	c.noteRate(reading(50, t0.Add(3*time.Minute)), 0)
+	c.limitedUntil = t0.Add(30 * time.Second)
+	if c.PollDelay() != time.Minute || c.CheapPolls() || c.checkRate() == nil {
+		t.Fatal("a short cooldown erased the longer poll delay")
+	}
+	h.advance(20 * time.Second)
+	if c.checkRate() == nil {
+		t.Fatal("explicit wait lost at first reset")
+	}
+	h.advance(10 * time.Second)
+	if c.checkRate() != nil || c.PollDelay() != time.Minute || c.APIStats().RateLeft != 50 {
+		t.Fatal("low positive balance must still allow grants")
+	}
+}
+
+func TestLateAndSequentialQuotaCorrections(t *testing.T) {
+	h := newHarness(t)
+	c := h.c
+	reset := t0.Add(time.Hour)
+	c.noteRate(reading(800, reset), 0)
+	partial := reading(700, reset)
+	partial.Del("X-RateLimit-Limit")
+	c.noteRate(partial, c.rateSeq)
+	if c.CheapPolls() || c.APIStats().RateLimit != 5000 {
+		t.Fatal("incomplete reading dropped a known pacing threshold")
+	}
+	late := reading(650, reset)
+	late.Set("X-RateLimit-Limit", "1000")
+	c.noteRate(late, 0)
+	if c.CheapPolls() || c.APIStats().RateLeft != 650 {
+		t.Fatal("overlapping lower balance erased pressure")
+	}
+	c.noteRate(reading(3000, reset), 0)
+	if c.CheapPolls() {
+		t.Fatal("overlapping reply raised remaining balance")
+	}
+	c.noteRate(reading(3000, reset), c.rateSeq)
+	if !c.CheapPolls() {
+		t.Fatal("fresh correction ignored")
+	}
+	c.noteRate(reading(0, reset), c.rateSeq)
+	c.noteRate(reading(3000, reset), c.rateSeq)
+	if c.checkRate() == nil {
+		t.Fatal("exhausted window reopened")
+	}
+}
+
+func TestRateWindowOverflow(t *testing.T) {
+	h := newHarness(t)
+	c := h.c
+	for i := 1; i <= 8; i++ {
+		c.noteRate(reading(4000+i, t0.Add(time.Duration(i)*time.Minute)), c.rateSeq)
+	}
+	if s := c.APIStats(); s.RateLeft != 4008 {
+		t.Fatalf("cheap reading: %+v", s)
+	}
+	overflow := t0.Add(9 * time.Minute)
+	c.noteRate(reading(300, overflow), c.rateSeq)
+	for i := 0; i < 9; i++ {
+		s := c.APIStats()
+		if c.PollDelay() != time.Minute || c.CheapPolls() || s.RateLeft != -1 || !s.RateReset.Equal(overflow) || c.checkRate() != nil {
+			t.Fatalf("minute %d: %+v, delay %v", i, s, c.PollDelay())
+		}
+		h.advance(time.Minute)
+	}
+	if !c.CheapPolls() || c.PollDelay() != 0 {
+		t.Fatal("overflow did not expire")
+	}
+	for i := 1; i <= 10; i++ {
+		c.noteRate(reading(0, c.now().Add(time.Duration(i)*time.Minute)), c.rateSeq)
+	}
+	c.noteRate(reading(4000, c.now().Add(11*time.Minute)), c.rateSeq)
+	h.advance(9 * time.Minute)
+	if c.checkRate() == nil || c.PollDelay() != time.Minute || c.APIStats().RateLeft != 0 {
+		t.Fatal("lost longest exhausted deadline")
+	}
+	h.advance(time.Minute)
+	if c.checkRate() != nil || !c.CheapPolls() {
+		t.Fatal("exhaustion did not expire")
+	}
+}
+
+func TestInvalidQuotaHeadersDoNotReplacePressure(t *testing.T) {
+	h := newHarness(t)
+	c := h.c
+	c.noteRate(reading(30, t0.Add(time.Minute)), 0)
+	for _, key := range []string{"X-RateLimit-Reset", "X-RateLimit-Remaining"} {
+		for _, value := range []string{"", "n/a", "-1"} {
+			hdr := reading(0, t0.Add(time.Hour))
+			hdr.Set(key, value)
+			c.noteRate(hdr, c.rateSeq)
+			if c.checkRate() != nil || c.APIStats().RateLeft != 30 {
+				t.Fatalf("%s=%q changed balance", key, value)
+			}
+		}
+	}
+	h.f.json("GET", "/repos/acme/app/actions/runners/6", 403, map[string]string{"message": "Must have admin rights"})
+	if _, err := c.Runner(t.Context(), "acme/app", 6); err == nil || errors.Is(err, core.ErrRateLimited) || c.checkRate() != nil || c.PollDelay() != time.Minute {
+		t.Fatalf("permission refusal changed live pacing: %v", err)
+	}
+	h.f.on("GET", "/repos/acme/app/actions/runners/5", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Reset", "invalid")
+		w.Header().Set("Retry-After", "90")
+		w.WriteHeader(http.StatusForbidden)
+	})
+	_, err := c.Runner(t.Context(), "acme/app", 5)
+	if !errors.Is(err, core.ErrRateLimited) || c.PollDelay() != 90*time.Second {
+		t.Fatal("lost valid Retry-After")
+	}
+}
