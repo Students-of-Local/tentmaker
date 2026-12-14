@@ -383,23 +383,29 @@ func CheapFloor(limit int) int {
 	return CheapPollMin
 }
 
+// GitHub reports Unix seconds. Discard impossible dates (for example,
+// milliseconds read as seconds) instead of pinning a broker for years.
+func primaryReset(h http.Header, now time.Time) time.Time {
+	sec, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	if err != nil || sec <= 0 || sec > now.Add(24*time.Hour).Unix() {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
+}
+
 func (c *Client) noteRate(h http.Header, started uint64) {
 	n, err := strconv.Atoi(h.Get("X-RateLimit-Remaining"))
 	if err != nil || n < 0 {
 		return
 	}
-	reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
-	if err != nil || reset <= 0 {
-		return
-	}
 	limit, err := strconv.Atoi(h.Get("X-RateLimit-Limit"))
-	if err != nil || limit < 0 {
+	if err != nil || limit < n {
 		limit = 0
 	}
-	until := time.Unix(reset, 0)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
+	until := primaryReset(h, now)
 	if !until.After(now) {
 		return
 	}
@@ -458,8 +464,7 @@ func RateLimitWait(status int, h http.Header, body []byte, now time.Time) (time.
 		}
 	}
 	if h.Get("X-RateLimit-Remaining") == "0" {
-		reset, _ := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
-		if d := time.Unix(reset, 0).Sub(now); d > 0 {
+		if d := primaryReset(h, now).Sub(now); d > 0 {
 			return d, true
 		}
 		return time.Second, true

@@ -306,3 +306,40 @@ func TestOverflowAndExplicitCooldown(t *testing.T) {
 		}
 	}
 }
+
+func TestMalformedLimitAndReset(t *testing.T) {
+	c := newHarness(t).c
+	reset := t0.Add(time.Hour)
+	bad := reading(700, reset)
+	c.noteRate(bad, 0)
+	bad.Set("X-RateLimit-Limit", "100")
+	c.noteRate(bad, c.rateSeq)
+	if c.CheapPolls() || c.APIStats().RateLimit != 5000 {
+		t.Error("impossible limit lowered the pacing threshold")
+	}
+	ms := reading(0, reset)
+	ms.Set("X-RateLimit-Reset", strconv.FormatInt(reset.UnixMilli(), 10))
+	c.noteRate(ms, c.rateSeq)
+	if d, ok := RateLimitWait(403, ms, nil, t0); !ok || d != time.Second || c.checkRate() != nil {
+		t.Errorf("millisecond reset caused a long block: %v", d)
+	}
+}
+
+func TestCompetingPositiveBalances(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		h := newHarness(t)
+		a, b := reading(300, t0.Add(17*time.Minute)), reading(800, t0.Add(39*time.Minute))
+		if reverse {
+			a, b = b, a
+		}
+		h.c.noteRate(a, 0)
+		h.c.noteRate(b, 0)
+		if h.c.PollDelay() != 40800*time.Millisecond || h.c.APIStats().RateLeft != 300 {
+			t.Fatal("lost the tighter delay")
+		}
+		h.advance(17 * time.Minute)
+		if h.c.PollDelay() != 8800*time.Millisecond || h.c.APIStats().RateLeft != 800 {
+			t.Fatal("lost the remaining live window")
+		}
+	}
+}
