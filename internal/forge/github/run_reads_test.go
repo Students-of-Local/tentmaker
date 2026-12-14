@@ -1,0 +1,163 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/Students-of-Local/tentmaker/internal/core"
+)
+
+type scanTransport func(*http.Request) (*http.Response, error)
+
+func (f scanTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func scanClient(n int, read scanTransport) *Client {
+	return New(Options{
+		Token: func(context.Context) (string, error) { return "test", nil },
+		HTTP: &http.Client{Transport: scanTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/runs") {
+				var runs []map[string]any
+				if r.URL.Query().Get("status") == "queued" {
+					for id := 1; id <= n; id++ {
+						runs = append(runs, mkRun(int64(id), "acme/app", t0, "u"))
+					}
+				}
+				return scanReply(200, runList(runs...)), nil
+			}
+			return read(r)
+		})},
+		Now: func() time.Time { return t0 },
+	})
+}
+
+func scanReply(status int, data any) *http.Response {
+	b, err := json.Marshal(data)
+	if err != nil {
+		panic(err)
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(b)))}
+}
+
+func TestRunReadsSharedLimitAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const count = 60
+		gate := make(chan struct{})
+		var calls atomic.Int32
+		c := scanClient(count, func(r *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			<-gate
+			var id int64
+			if _, err := fmt.Sscanf(r.URL.Path, "/repos/acme/app/actions/runs/%d/jobs", &id); err != nil {
+				return nil, err
+			}
+			return scanReply(200, jobList(mkJob(100-id, id, "queued", t0))), nil
+		})
+		var err error
+		var jobs []core.Job
+		go func() { jobs, err = c.QueuedJobs(t.Context(), "acme/app") }()
+		synctest.Wait()
+		if got := calls.Load(); got != 8 {
+			t.Errorf("blocked backlog admitted %d reads, want 8", got)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		var other error
+		go func() { _, other = c.RunningJobs(ctx, "acme/other") }()
+		synctest.Wait()
+		if got := calls.Load(); got != 8 {
+			t.Errorf("second scan bypassed shared cap: %d reads", got)
+		}
+		cancel()
+		synctest.Wait()
+		if !errors.Is(other, context.Canceled) {
+			t.Errorf("waiting scan did not return cancellation: %v", other)
+		}
+		close(gate)
+		synctest.Wait()
+		if err != nil || len(jobs) != count || calls.Load() != count {
+			t.Fatalf("jobs=%d calls=%d err=%v", len(jobs), calls.Load(), err)
+		}
+		for i, j := range jobs {
+			if j.ID != int64(100-count+i) || j.RunID != 100-j.ID || j.FromFork {
+				t.Fatalf("position %d: %+v", i, j)
+			}
+		}
+	})
+}
+
+func TestRunReadsFailClosedOnSecondPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sibling := make(chan struct{})
+		var stopped atomic.Bool
+		c := scanClient(2, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/2/jobs") {
+				close(sibling)
+				<-r.Context().Done()
+				stopped.Store(true)
+				return nil, r.Context().Err()
+			}
+			if r.URL.Query().Get("page") == "2" {
+				<-sibling
+				return scanReply(404, map[string]string{"message": "gone"}), nil
+			}
+			return scanReply(200, jobList(make([]map[string]any, perPage)...)), nil
+		})
+		c.runJobs[999] = runJobsEntry{repo: "acme/app"}
+		jobs, err := c.QueuedJobs(t.Context(), "acme/app")
+		if jobs != nil || statusOf(err) != 404 || !stopped.Load() {
+			t.Fatalf("partial=%v err=%v sibling stopped=%v", jobs, err, stopped.Load())
+		}
+		if _, ok := c.runJobs[999]; !ok {
+			t.Fatal("pruned cache on failed scan")
+		}
+	})
+}
+
+func TestRunReadsPreserveRunningOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first := make(chan struct{})
+		c := scanClient(2, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/2/jobs") {
+				close(first)
+				return scanReply(200, jobList(mkJob(20, 2, "in_progress", t0))), nil
+			}
+			<-first
+			return scanReply(200, jobList(mkJob(10, 1, "in_progress", t0))), nil
+		})
+		jobs, err := c.RunningJobs(t.Context(), "acme/app")
+		if err != nil || len(jobs) != 2 || jobs[0].ID != 10 || jobs[1].ID != 20 {
+			t.Fatalf("jobs=%+v err=%v", jobs, err)
+		}
+	})
+}
+
+// A reply sent before a sibling used the last request can arrive after it.
+func TestRunReadsLateResponseCannotRestoreExhaustedBudget(t *testing.T) {
+	h := newHarness(t)
+	reply := func(n int, reset time.Time) {
+		header := make(http.Header)
+		header.Set("X-RateLimit-Remaining", fmt.Sprint(n))
+		header.Set("X-RateLimit-Reset", fmt.Sprint(reset.Unix()))
+		h.c.noteRate(header)
+	}
+	reset := t0.Add(time.Minute)
+	reply(0, reset)
+	reply(1, reset)
+	if !errors.Is(h.c.checkRate(), core.ErrRateLimited) {
+		t.Fatal("late response lifted the exhausted budget")
+	}
+	h.advance(time.Minute)
+	reply(4999, reset.Add(time.Hour))
+	reply(0, reset)
+	if err := h.c.checkRate(); err != nil || !h.c.CheapPolls() {
+		t.Fatalf("previous window replaced the new budget: %v", err)
+	}
+}

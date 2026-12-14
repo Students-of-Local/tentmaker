@@ -105,7 +105,8 @@ type Client struct {
 	token    string
 	etags    map[string]etagEntry
 	runJobs  map[int64]runJobsEntry
-	rateLeft int // -1 = unknown
+	jobReads chan struct{} // shared across repositories, queue scans and runner identification
+	rateLeft int           // -1 = unknown
 	rateSet  time.Time
 	rateMax  int // X-RateLimit-Limit; 0 = unknown
 	// limitedUntil: a rate limit answer said to wait this long; calls fail
@@ -152,6 +153,7 @@ func New(o Options) *Client {
 		log:       o.Log,
 		etags:     map[string]etagEntry{},
 		runJobs:   map[int64]runJobsEntry{},
+		jobReads:  make(chan struct{}, 8),
 		defBranch: map[string]defBranchEntry{},
 		rateLeft:  -1,
 	}
@@ -373,9 +375,16 @@ func (c *Client) noteRate(h http.Header) {
 	}
 	reset, _ := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
 	limit, _ := strconv.Atoi(h.Get("X-RateLimit-Limit"))
+	until := time.Unix(reset, 0)
 	c.mu.Lock()
+	// Concurrent responses can arrive out of order. Never reopen a
+	// spent window or replace a newer window with an older response.
+	if until.Before(c.rateSet) || (until.Equal(c.rateSet) && c.rateLeft == 0) {
+		c.mu.Unlock()
+		return
+	}
 	c.rateLeft = n
-	c.rateSet = time.Unix(reset, 0)
+	c.rateSet = until
 	c.rateMax = limit
 	c.mu.Unlock()
 }

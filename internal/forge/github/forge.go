@@ -166,6 +166,44 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 	return jobs, nil
 }
 
+type runRead struct {
+	run      apiRun
+	throttle bool
+	jobs     []apiJob
+}
+
+// readJobs overlaps independent requests within the broker's deadline.
+// Take a slot before starting each goroutine, and keep each run's original
+// position so completion order never changes job priority or provenance.
+func (c *Client) readJobs(ctx context.Context, repo, rp string, reads []runRead, now time.Time) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	for i := range reads {
+		select {
+		case c.jobReads <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return context.Cause(ctx)
+		}
+		wg.Go(func() {
+			defer func() { <-c.jobReads }()
+			if ctx.Err() != nil {
+				return
+			}
+			item := &reads[i]
+			jobs, err := c.jobsOf(ctx, repo, rp, item.run, now, item.throttle)
+			if err != nil {
+				cancel(err)
+				return
+			}
+			item.jobs = jobs
+		})
+	}
+	wg.Wait()
+	return context.Cause(ctx)
+}
+
 // forgetRuns drops cached job lists (and their ETag bodies) of repo's runs
 // that are no longer queued or in progress, so memory stays flat.
 func (c *Client) forgetRuns(repo, rp string, keep map[int64]bool) {
@@ -194,7 +232,7 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 	now := c.now()
 	seen := map[int64]bool{}
 	jobSeen := map[int64]bool{}
-	var out []core.Job
+	var reads []runRead
 	// Both lists at once: a poll takes one round trip, not two.
 	statuses := []string{"queued", "in_progress"}
 	lists := make([][]apiRun, len(statuses))
@@ -225,17 +263,20 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 				continue
 			}
 			seen[run.ID] = true
-			jobs, err := c.jobsOf(ctx, repo, rp, run, now, status == "in_progress")
-			if err != nil {
-				return nil, err
+			reads = append(reads, runRead{run: run, throttle: status == "in_progress"})
+		}
+	}
+	if err := c.readJobs(ctx, repo, rp, reads, now); err != nil {
+		return nil, err
+	}
+	var out []core.Job
+	for _, item := range reads {
+		for _, j := range item.jobs {
+			if j.Status != "queued" || jobSeen[j.ID] {
+				continue
 			}
-			for _, j := range jobs {
-				if j.Status != "queued" || jobSeen[j.ID] {
-					continue
-				}
-				jobSeen[j.ID] = true
-				out = append(out, toJob(repo, run, j))
-			}
+			jobSeen[j.ID] = true
+			out = append(out, toJob(repo, item.run, j))
 		}
 	}
 	c.forgetRuns(repo, rp, seen)
@@ -463,7 +504,7 @@ func (c *Client) RunningJobs(ctx context.Context, repo string) ([]core.Job, erro
 		}()
 	}
 	wg.Wait()
-	var runs []apiRun
+	var reads []runRead
 	seen := map[int64]bool{}
 	for i := range statuses {
 		if errs[i] != nil {
@@ -472,20 +513,18 @@ func (c *Client) RunningJobs(ctx context.Context, repo string) ([]core.Job, erro
 		for _, run := range lists[i] {
 			if !seen[run.ID] {
 				seen[run.ID] = true
-				runs = append(runs, run)
+				reads = append(reads, runRead{run: run})
 			}
 		}
 	}
+	if err := c.readJobs(ctx, repo, rp, reads, c.now()); err != nil {
+		return nil, err
+	}
 	var out []core.Job
-	now := c.now()
-	for _, run := range runs {
-		jobs, err := c.jobsOf(ctx, repo, rp, run, now, false)
-		if err != nil {
-			return nil, err
-		}
-		for _, j := range jobs {
+	for _, item := range reads {
+		for _, j := range item.jobs {
 			if j.Status == "in_progress" {
-				out = append(out, toJob(repo, run, j))
+				out = append(out, toJob(repo, item.run, j))
 			}
 		}
 	}
