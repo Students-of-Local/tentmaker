@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -64,6 +65,213 @@ func startedRunner(t *testing.T) (*rig, *wrig, core.Job, string) {
 		t.Fatalf("broker never saw the runner running: %+v", g)
 	}
 	return r, w, j, names[0]
+}
+
+// The job disappeared from a successful queue poll before any monitor
+// saw it running. The grant was for a different job, now on another runner.
+func TestRecoverMissedGitHubJob(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []string{"own", "fork", "lent", "offered", "unseen"} {
+		t.Run(tc, func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp))
+			r.forge.LikeGitHub(true)
+			b := r.broker
+			out := &reports{}
+			b.o.Reports = out
+			w := r.addWorker("alpha", 1)
+			offer := r.addJob(repoApp)
+			add := func() core.Job {
+				return r.addJob(repoApp, func(j *core.Job) { j.FromFork = tc == "fork"; j.RunID = 919 })
+			}
+			var actual core.Job
+			if tc != "unseen" {
+				actual = add()
+			}
+			r.tick()
+			name := started(w.ex)[0]
+			rec := b.grants[name]
+			if rec.Job.ID != offer.ID {
+				t.Fatal("test needs the first job offered")
+			}
+			if tc == "unseen" {
+				actual = add()
+			}
+			if tc == "lent" {
+				rec.Lend = core.TrustPublic
+			}
+			if tc == "offered" {
+				actual = offer
+			} else {
+				offer.RunnerID, offer.RunnerName, offer.Status = 81234, "other", "completed"
+				r.forge.AddJob(offer)
+			}
+			if err := r.forge.Take(name, actual.ID); err != nil {
+				t.Fatal(err)
+			}
+			r.forge.Finish(name)
+			r.forge.SetReport(repoApp, actual.ID, core.JobReport{Conclusion: "success"}, nil)
+			b.mu.Lock()
+			b.endLocked(rec, r.clk.Now())
+			b.mu.Unlock()
+			r.clk.Add(identifyTimeout)
+			done := make(chan error, 2)
+			for range 2 {
+				go func() { done <- b.Tick(bg) }()
+			}
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := out.all()
+			cancelled := r.forge.Cancelled(repoApp)
+			quarantine := r.device("alpha").Quarantined
+			if b.grants[name] != nil {
+				t.Fatal("unsettled after final verdict")
+			}
+			switch tc {
+			case "fork", "lent":
+				if !quarantine || len(got) != 0 || len(cancelled) != 1 || cancelled[0] != actual.RunID || len(b.devices["alpha"].Cleared) != 0 {
+					t.Fatalf("refused job: quarantine %v, reports %d, cancellations %v", quarantine, len(got), cancelled)
+				}
+			case "unseen":
+				if !quarantine || len(got) != 0 || len(cancelled) != 0 {
+					t.Fatal("unknown job must stay quarantined")
+				}
+			default:
+				if quarantine || len(got) != 1 || got[0].JobID != actual.ID || got[0].RunID != actual.RunID || len(cancelled) != 0 || len(b.devices["alpha"].Cleared) != 1 {
+					t.Fatalf("actual job %d: quarantine %v, reports %v, cancellations %v", actual.ID, quarantine, got, cancelled)
+				}
+			}
+			reads := 1
+			if tc != "unseen" && tc != "offered" {
+				reads++
+			}
+			if got := r.forge.Calls("JobByID"); got != reads {
+				t.Fatalf("job reads %d, want %d", got, reads)
+			}
+		})
+	}
+}
+
+type lookupEvidence struct {
+	core.Forge
+	read func(context.Context, int64) (core.Job, error)
+}
+
+func (f lookupEvidence) JobByID(ctx context.Context, _ string, id int64) (core.Job, error) {
+	return f.read(ctx, id)
+}
+
+func TestCompletedJobProof(t *testing.T) {
+	t.Parallel()
+	r, _, _, name := startedRunner(t)
+	b := r.broker
+	g := *b.grants[name]
+	repo := b.repoLocked(g.Forge, g.Repo)
+	now := r.clk.Now()
+	g.Granted = now.Add(-time.Minute)
+	job := core.Job{ID: 11, RunID: 456, Forge: g.Forge, Repo: g.Repo, RunnerID: g.RunnerID, RunnerName: name, Status: "completed"}
+	for _, tc := range []string{"match", "other", "conflicting name", "conflicting ID", "missing runner", "ambiguous", "error after match", "wrong job", "wrong repo", "wrong forge", "missing run", "not complete"} {
+		t.Run(tc, func(t *testing.T) {
+			repo.departed = [4]departedJob{{11, now}, {12, now}}
+			var first context.Context
+			f := lookupEvidence{r.forge, func(ctx context.Context, id int64) (core.Job, error) {
+				if !b.mu.TryLock() {
+					t.Fatal("mutex held across forge read")
+				}
+				b.mu.Unlock()
+				if id == 11 {
+					first = ctx
+					if d, ok := ctx.Deadline(); !ok || time.Until(d) > 2*time.Second {
+						t.Fatal("unbounded lookup")
+					}
+					return job, nil
+				}
+				if first != ctx || id != 12 {
+					t.Fatal("lookups must share one deadline")
+				}
+				j := job
+				j.ID = id
+				switch tc {
+				case "match", "other":
+					j.RunnerID++
+					j.RunnerName = "unrelated"
+				case "conflicting name":
+					j.RunnerName = "other"
+				case "conflicting ID":
+					j.RunnerID++
+				case "missing runner":
+					j.RunnerID = 0
+					j.RunnerName = ""
+				case "ambiguous":
+				case "error after match":
+					return core.Job{}, context.DeadlineExceeded
+				case "wrong job":
+					j.ID++
+				case "wrong repo":
+					j.Repo = "other/repo"
+				case "wrong forge":
+					j.Forge = "another"
+				case "missing run":
+					j.RunID = 0
+				case "not complete":
+					j.Status = "queued"
+				}
+				return j, nil
+			}}
+			if tc == "match" {
+				repo.departed[1] = departedJob{}
+			}
+			got, ok, err := b.completedJob(bg, f, g, now)
+			want := tc == "match" || tc == "other"
+			if ok != want || (ok && got.ID != 11) || (err != nil) != (tc == "error after match") {
+				t.Fatalf("job %d, ok %v, err %v", got.ID, ok, err)
+			}
+		})
+	}
+}
+
+func TestDepartedJobLimits(t *testing.T) {
+	t.Parallel()
+	r, _, _, name := startedRunner(t)
+	b := r.broker
+	g := *b.grants[name]
+	repo := b.repoLocked(g.Forge, g.Repo)
+	now := r.clk.Now()
+	repo.queued = nil
+	for _, id := range []int64{10, 11, 12, 13, 14, 13} {
+		repo.queued = append(repo.queued, core.Job{ID: id})
+	}
+	repo.rememberDepartures(nil, now)
+	if got := repo.departed; got != [4]departedJob{{13, now}, {14, now}, {12, now}, {11, now}} {
+		t.Fatalf("departure order %v", got)
+	}
+	var reads []int64
+	f := lookupEvidence{r.forge, func(ctx context.Context, id int64) (core.Job, error) {
+		reads = append(reads, id)
+		return core.Job{ID: id, RunID: id, Forge: g.Forge, Repo: g.Repo, RunnerID: g.RunnerID + 1, RunnerName: "other", Status: "completed"}, nil
+	}}
+	b.completedJob(bg, f, g, now)
+	if len(reads) != 4 {
+		t.Fatalf("reads %v", reads)
+	}
+	for _, tc := range []struct {
+		grant, age time.Duration
+		want       int
+	}{
+		{time.Minute, time.Minute + 1, 0}, {time.Minute, time.Minute, 1}, {time.Minute, time.Minute - 1, 1},
+		{3 * time.Minute, 2*time.Minute - 1, 1}, {3 * time.Minute, 2 * time.Minute, 0}, {3 * time.Minute, 2*time.Minute + 1, 0},
+		{time.Minute, -1, 0}, {time.Minute, 0, 1},
+	} {
+		reads = nil
+		g.Granted = now.Add(-tc.grant)
+		repo.departed = [4]departedJob{{42, now.Add(-tc.age)}, {g.Job.ID, now}}
+		b.completedJob(bg, f, g, now)
+		if len(reads) != tc.want {
+			t.Fatalf("grant age %v hint age %v: reads %v", tc.grant, tc.age, reads)
+		}
+	}
 }
 
 // A job shorter than 30 s, seen busy once, settles with no stop and no

@@ -841,8 +841,12 @@ silent).
 The broker identifies a busy runner's job by the `JobID` that `Runner` reports, or, when it is 0
 (GitHub never reports one), by the `RunningJobs` entry whose `RunnerID` (else `RunnerName`) is
 this grant's runner. A runner that ended before it was seen busy is identified by `RunningJobs`
-or by the job it was granted for when that job names it; one still unknown 30 s after it ended
-quarantines its device. Tests run every runner-mode case again against `fakeforge.LikeGitHub`,
+or by the job it was granted for when that job names it. After 30 seconds, a vanished GitHub
+runner still unknown gets one last check. Each repo keeps the last four job IDs that left its
+queue in memory. Only IDs lost since the grant and less than two minutes ago are candidates.
+The broker has two seconds total to read them from GitHub. A single completed job must match
+both runner ID and name and pass the usual trust checks. Missing or conflicting evidence leaves
+the device quarantined. Tests run every runner-mode case again against `fakeforge.LikeGitHub`,
 since the default fake reports `JobID` and once hid that every real GitHub job was stopped or
 quarantined its device (review r1 partA first-F1, sol-F1).
 

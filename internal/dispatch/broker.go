@@ -99,8 +99,9 @@ type repoState struct {
 	next     time.Time
 	lastPoll time.Time
 	lastErr  string
-	queued   []core.Job   // runner mode: the last poll, oldest first
-	heads    []*checkHead // checks mode: commits to test
+	departed [4]departedJob // GitHub lookup hints, never persisted
+	queued   []core.Job     // runner mode: the last poll, oldest first
+	heads    []*checkHead   // checks mode: commits to test
 	// active is when the repo last had something new or waiting (pollHot).
 	active time.Time
 	// seen is the last poll's head SHAs or queued job IDs, to tell a
@@ -1414,7 +1415,6 @@ func (b *Broker) pollRunner(ctx context.Context, r *repoState, now time.Time) {
 	}
 	sort.SliceStable(jobs, func(i, k int) bool { return jobs[i].CreatedAt.Before(jobs[k].CreatedAt) })
 	b.mu.Lock()
-	r.queued, r.lastErr = jobs, ""
 	busy := false
 	live := map[string]bool{}
 	var keys []string
@@ -1427,6 +1427,10 @@ func (b *Broker) pollRunner(ctx context.Context, r *repoState, now time.Time) {
 	}
 	seen := strings.Join(keys, ",")
 	changed := seen != r.seen
+	if changed && r.kind == "github" {
+		r.rememberDepartures(live, now)
+	}
+	r.queued, r.lastErr = jobs, ""
 	r.seen = seen
 	for k := range b.noted {
 		if strings.HasPrefix(k, r.forge+":"+r.cfg.Name+":") && !live[k] {
@@ -1603,6 +1607,70 @@ func (b *Broker) busyJob(ctx context.Context, f core.Forge, r grantRec, st core.
 		}
 	}
 	return core.Job{}, false, nil
+}
+
+// A disappearance is only a lookup hint. Never use queue metadata to
+// identify a job, clear a cache or make a trust decision.
+type departedJob struct {
+	id int64
+	at time.Time
+}
+
+func (r *repoState) rememberDepartures(live map[string]bool, now time.Time) {
+	for _, j := range r.queued {
+		if j.ID <= 0 || live[j.Key()] {
+			continue
+		}
+		// Move a requeued ID to the front instead of retaining it twice.
+		i := 0
+		for i < len(r.departed)-1 && r.departed[i].id != j.ID {
+			i++
+		}
+		copy(r.departed[1:i+1], r.departed[:i])
+		r.departed[0] = departedJob{j.ID, now}
+	}
+}
+
+// completedJob is a last check before quarantining a vanished GitHub
+// runner. Tick serializes verdicts. All candidate reads share one deadline.
+func (b *Broker) completedJob(ctx context.Context, f core.Forge, r grantRec, now time.Time) (core.Job, bool, error) {
+	if f.Name() != "github" || r.RunnerID <= 0 || r.Name == "" || r.Granted.IsZero() {
+		return core.Job{}, false, nil
+	}
+	b.mu.Lock()
+	repo := b.repoLocked(r.Forge, r.Repo)
+	if repo == nil || repo.kind != "github" {
+		b.mu.Unlock()
+		return core.Job{}, false, nil
+	}
+	hints := repo.departed
+	b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var match core.Job
+	for _, h := range hints {
+		if h.id <= 0 || h.id == r.Job.ID || h.at.Before(r.Granted) || h.at.After(now) || now.Sub(h.at) >= 2*time.Minute {
+			continue
+		}
+		j, err := f.JobByID(ctx, r.Repo, h.id)
+		if err != nil {
+			return core.Job{}, false, err
+		}
+		if ctx.Err() != nil {
+			return core.Job{}, false, ctx.Err()
+		}
+		if j.ID != h.id || j.RunID <= 0 || j.Repo != r.Repo || j.Forge != f.Name() || j.RunnerID <= 0 || j.RunnerName == "" {
+			return core.Job{}, false, nil
+		}
+		if j.RunnerID != r.RunnerID && !strings.EqualFold(j.RunnerName, r.Name) {
+			continue
+		}
+		if j.RunnerID != r.RunnerID || j.RunnerName != r.Name || j.Status != "completed" || match.ID != 0 {
+			return core.Job{}, false, nil
+		}
+		match = j
+	}
+	return match, match.ID != 0, nil
 }
 
 // endedJob finds the job a runner that is gone at the forge ran: still
@@ -1787,6 +1855,9 @@ func (b *Broker) verdict(ctx context.Context, f core.Forge, rec *grantRec, r gra
 		settle()
 	default:
 		j, ok, err := b.endedJob(ctx, f, r)
+		if err == nil && !ok && now.Sub(r.EndedAt) >= identifyTimeout {
+			j, ok, err = b.completedJob(ctx, f, r, now)
+		}
 		if err != nil || !ok {
 			if err != nil {
 				b.noteErr(r.Repo, "read ended runner's job", err)
