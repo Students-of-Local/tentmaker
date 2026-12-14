@@ -27,7 +27,11 @@ func scanClient(n int, read scanTransport) *Client {
 			if strings.HasSuffix(r.URL.Path, "/runs") {
 				var runs []map[string]any
 				if r.URL.Query().Get("status") == "queued" {
-					for id := 1; id <= n; id++ {
+					count := n
+					if strings.Contains(r.URL.Path, "/acme/other/") {
+						count = 1
+					}
+					for id := 1; id <= count; id++ {
 						runs = append(runs, mkRun(int64(id), "acme/app", t0, "u"))
 					}
 				}
@@ -172,13 +176,17 @@ func TestRunReadsLateResponseCannotRestoreExhaustedBudget(t *testing.T) {
 	}
 }
 
-// Cancel after the response body has been read, as a failing sibling can do.
-type cancelOnClose struct {
+// Cancel during the response body read, as a failing sibling can do.
+type cancelDuringRead struct {
 	io.ReadCloser
 	cancel context.CancelFunc
 }
 
-func (b cancelOnClose) Close() error {
+func (b cancelDuringRead) Read([]byte) (int, error) {
+	b.cancel()
+	return 0, context.Canceled
+}
+func (b cancelDuringRead) Close() error {
 	b.cancel()
 	return b.ReadCloser.Close()
 }
@@ -190,11 +198,82 @@ func TestRunReadsCanceledRateLimitStillPacesClient(t *testing.T) {
 		res := scanReply(429, map[string]string{"message": "rate limit"})
 		res.Header.Set("Retry-After", "60")
 		res.Header.Set("X-RateLimit-Remaining", "4500")
-		res.Body = cancelOnClose{res.Body, cancel}
+		res.Body = cancelDuringRead{res.Body, cancel}
 		return res, nil
 	})
 	_, err := c.QueuedJobs(ctx, "acme/app")
 	if !errors.Is(err, context.Canceled) || !errors.Is(c.checkRate(), core.ErrRateLimited) || c.PollDelay() != time.Minute {
 		t.Fatalf("scan=%v, cooldown=%v", err, c.PollDelay())
 	}
+}
+
+func TestRunReadsCancelFailedStatusSibling(t *testing.T) {
+	for _, failed := range []string{"queued", "in_progress"} {
+		t.Run(failed, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				waiting := make(chan struct{})
+				var stopped atomic.Bool
+				c := scanClient(1, nil)
+				c.http.Timeout = 2 * time.Minute
+				c.http.Transport = scanTransport(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Query().Get("status") == failed {
+						<-waiting
+						return scanReply(404, map[string]string{"message": "gone"}), nil
+					}
+					close(waiting)
+					select {
+					case <-r.Context().Done():
+						stopped.Store(true)
+						return nil, r.Context().Err()
+					case <-time.After(time.Minute):
+						return scanReply(200, runList()), nil
+					}
+				})
+				jobs, err := c.QueuedJobs(t.Context(), "acme/app")
+				if jobs != nil || statusOf(err) != 404 || !stopped.Load() || c.APIStats().Requests != 1 {
+					t.Fatalf("jobs=%v, err=%v, canceled sibling=%v, requests=%d", jobs, err, stopped.Load(), c.APIStats().Requests)
+				}
+			})
+		})
+	}
+}
+
+// Only overlapping requests should be prevented from revising a nonzero
+// balance upward. A subsequent independent reply can correct the estimate.
+func TestRunReadsFreshQuotaAfterOverlap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var calls atomic.Int32
+		c := scanClient(1, func(r *http.Request) (*http.Response, error) {
+			left := "400"
+			switch calls.Add(1) {
+			case 1:
+				<-release
+			case 2:
+				left = "399"
+			}
+			res := scanReply(200, jobList())
+			res.Header.Set("X-RateLimit-Remaining", left)
+			res.Header.Set("X-RateLimit-Limit", "1000")
+			res.Header.Set("X-RateLimit-Reset", fmt.Sprint(t0.Add(time.Minute).Unix()))
+			return res, nil
+		})
+		read := func() {
+			if _, err := c.RunningJobs(t.Context(), "acme/app"); err != nil {
+				t.Error(err)
+			}
+		}
+		go read()
+		synctest.Wait()
+		read()
+		close(release)
+		synctest.Wait()
+		if c.CheapPolls() {
+			t.Fatal("stale increase disabled pacing")
+		}
+		read()
+		if !c.CheapPolls() || calls.Load() != 3 {
+			t.Fatal("new reading ignored")
+		}
+	})
 }

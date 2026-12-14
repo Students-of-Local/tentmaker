@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Students-of-Local/tentmaker/internal/core"
-	"github.com/Students-of-Local/tentmaker/internal/httpsafe"
 )
 
 type apiRepoRef struct {
@@ -130,7 +129,11 @@ func (c *Client) listRuns(ctx context.Context, rp, status string) ([]apiRun, err
 		if err := json.Unmarshal(b, &page); err != nil {
 			return 0, err
 		}
-		runs = append(runs, page.WorkflowRuns...)
+		if runs == nil {
+			runs = page.WorkflowRuns
+		} else {
+			runs = append(runs, page.WorkflowRuns...)
+		}
 		return len(page.WorkflowRuns), nil
 	})
 	return runs, err
@@ -154,7 +157,11 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 		if err := json.Unmarshal(b, &page); err != nil {
 			return 0, err
 		}
-		jobs = append(jobs, page.Jobs...)
+		if jobs == nil {
+			jobs = page.Jobs
+		} else {
+			jobs = append(jobs, page.Jobs...)
+		}
 		return len(page.Jobs), nil
 	})
 	if err != nil {
@@ -247,18 +254,23 @@ func (c *Client) forgetRuns(repo, rp string, keep map[int64]bool) {
 // listBoth reads the two status lists in parallel. The caller supplies
 // priority order, which determines the winning copy of a duplicate run.
 func (c *Client) listBoth(ctx context.Context, rp string, first, second string) ([2][]apiRun, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	read := func(status string) []apiRun {
+		runs, err := c.listRuns(ctx, rp, status)
+		if err != nil {
+			cancel(err)
+		}
+		return runs
+	}
 	var other struct {
 		wg   sync.WaitGroup
 		runs []apiRun
-		err  error
 	}
-	other.wg.Go(func() { other.runs, other.err = c.listRuns(ctx, rp, second) })
-	runs, err := c.listRuns(ctx, rp, first)
+	other.wg.Go(func() { other.runs = read(second) })
+	runs := read(first)
 	other.wg.Wait()
-	if err != nil {
-		return [2][]apiRun{}, err
-	}
-	return [2][]apiRun{runs, other.runs}, other.err
+	return [2][]apiRun{runs, other.runs}, context.Cause(ctx)
 }
 
 // QueuedJobs lists jobs waiting for a runner, oldest first. It reads queued
@@ -665,11 +677,7 @@ func (c *Client) jobLog(ctx context.Context, p string, maxLog int64) ([]byte, er
 		return nil, fmt.Errorf("github: job log: %s", c.redact(err.Error()))
 	}
 	req.Header.Set("User-Agent", userAgent)
-	hc := httpsafe.Guard(c.http)
-	if hc.Timeout == 0 {
-		hc.Timeout = HTTPTimeout
-	}
-	lr, err := hc.Do(req)
+	lr, err := c.http.Do(req)
 	if err != nil {
 		return nil, errors.New("github: job log: fetch failed") // the URL is signed; keep it out
 	}

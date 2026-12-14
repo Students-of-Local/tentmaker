@@ -149,7 +149,7 @@ func New(o Options) *Client {
 	c := &Client{
 		base:      strings.TrimRight(o.BaseURL, "/"),
 		tokenFn:   o.Token,
-		http:      o.HTTP,
+		http:      httpsafe.Guard(o.HTTP),
 		now:       o.Now,
 		log:       o.Log,
 		etags:     map[string]etagEntry{},
@@ -161,8 +161,8 @@ func New(o Options) *Client {
 	if c.base == "" {
 		c.base = DefaultBaseURL
 	}
-	if c.http == nil {
-		c.http = &http.Client{Timeout: HTTPTimeout}
+	if c.http.Timeout == 0 {
+		c.http.Timeout = HTTPTimeout
 	}
 	if c.now == nil {
 		c.now = time.Now
@@ -523,15 +523,10 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 	if cached.etag != "" {
 		req.Header.Set("If-None-Match", cached.etag)
 	}
-	hc := httpsafe.Guard(c.http)
+	hc := c.http
 	if r.noRedirect {
 		cp := *hc
 		cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		hc = &cp
-	}
-	if hc.Timeout == 0 {
-		cp := *hc
-		cp.Timeout = HTTPTimeout
 		hc = &cp
 	}
 	res, err := hc.Do(req)
@@ -544,18 +539,25 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 		return response{}, 0, fmt.Errorf("github: %s %s: %s", r.method, cleanPath(r.path), c.redact(msg))
 	}
 	defer res.Body.Close()
+	c.noteRate(res.Header, started)
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
 	if err != nil {
+		// A sibling can cancel the body read after GitHub sent Retry-After.
+		// Preserve the limit and status so do records the cooldown.
+		if wait, limited := c.rateLimited(res.StatusCode, res.Header, nil); limited {
+			return response{status: res.StatusCode}, wait, &APIError{Method: r.method, Path: cleanPath(r.path), Status: res.StatusCode}
+		}
 		return response{}, 0, fmt.Errorf("github: %s %s: read body: %s", r.method, cleanPath(r.path), c.redact(err.Error()))
 	}
-	c.noteRate(res.Header, started)
 	c.mu.Lock()
 	c.stats.Requests++
 	if res.StatusCode == http.StatusNotModified {
 		c.stats.NotModified++
 	}
 	c.mu.Unlock()
-	c.log.Debug("github", "method", r.method, "path", cleanPath(r.path), "status", res.StatusCode)
+	if c.log.Enabled(ctx, slog.LevelDebug) {
+		c.log.DebugContext(ctx, "github", "method", r.method, "path", cleanPath(r.path), "status", res.StatusCode)
+	}
 	out := response{status: res.StatusCode, header: res.Header, body: data}
 	switch {
 	case res.StatusCode == http.StatusNotModified && cached.etag != "":
@@ -650,7 +652,7 @@ func (c *Client) pages(ctx context.Context, path string, conditional bool, each 
 		sep = "&"
 	}
 	for page := 1; page <= maxPages; page++ {
-		p := fmt.Sprintf("%s%sper_page=%d&page=%d", path, sep, perPage, page)
+		p := path + sep + "per_page=" + strconv.Itoa(perPage) + "&page=" + strconv.Itoa(page)
 		res, err := c.do(ctx, request{method: http.MethodGet, path: p, conditional: conditional})
 		if err != nil {
 			return err
