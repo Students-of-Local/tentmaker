@@ -452,18 +452,17 @@ func (c *Client) do(ctx context.Context, r request) (response, error) {
 		limited = 0
 		if wait > 0 && (resp.status == http.StatusForbidden || resp.status == http.StatusTooManyRequests) {
 			limited = wait // once waits on a 403 or 429 only for a rate limit
-		}
-		if wait > InlineWait {
-			// A long rate limit wait isn't slept through here: that held the
-			// broker's whole tick for up to an hour (issue #23). The calls
-			// fail at once until then and the broker polls again after it.
+			// Record even short waits before cancellation or sleep. A sibling
+			// can fail while this request is waiting to retry.
 			until := c.now().Add(wait)
 			c.mu.Lock()
 			if until.After(c.limitedUntil) {
 				c.limitedUntil = until
 			}
 			c.mu.Unlock()
-			return response{}, &RateLimitError{Forge: "github", Until: until, Err: lastErr}
+			if wait > InlineWait { // Never hold a broker tick for a long reset (issue #23).
+				return response{}, &RateLimitError{Forge: "github", Until: until, Err: lastErr}
+			}
 		}
 		if ctx.Err() != nil {
 			return response{}, lastErr

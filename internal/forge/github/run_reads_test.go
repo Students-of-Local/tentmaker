@@ -99,23 +99,33 @@ func TestRunReadsSharedLimitAndCancellation(t *testing.T) {
 
 func TestRunReadsFailClosedOnSecondPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sibling := make(chan struct{})
+		release := make(chan struct{})
 		var stopped atomic.Bool
-		c := scanClient(2, func(r *http.Request) (*http.Response, error) {
+		c := scanClient(3, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/3/jobs") {
+				return scanReply(200, jobList(mkJob(30, 3, "queued", t0))), nil
+			}
 			if strings.HasSuffix(r.URL.Path, "/2/jobs") {
-				close(sibling)
 				<-r.Context().Done()
 				stopped.Store(true)
 				return nil, r.Context().Err()
 			}
 			if r.URL.Query().Get("page") == "2" {
-				<-sibling
+				<-release
 				return scanReply(404, map[string]string{"message": "gone"}), nil
 			}
 			return scanReply(200, jobList(make([]map[string]any, perPage)...)), nil
 		})
 		c.runJobs[999] = runJobsEntry{repo: "acme/app"}
-		jobs, err := c.QueuedJobs(t.Context(), "acme/app")
+		var jobs []core.Job
+		var err error
+		go func() { jobs, err = c.QueuedJobs(t.Context(), "acme/app") }()
+		synctest.Wait()
+		if len(c.runJobs[3].jobs) != 1 {
+			t.Fatal("missing successful sibling before page failure")
+		}
+		close(release)
+		synctest.Wait()
 		if jobs != nil || statusOf(err) != 404 || !stopped.Load() {
 			t.Fatalf("partial=%v err=%v sibling stopped=%v", jobs, err, stopped.Load())
 		}
@@ -276,4 +286,30 @@ func TestRunReadsFreshQuotaAfterOverlap(t *testing.T) {
 			t.Fatal("new reading ignored")
 		}
 	})
+}
+
+func TestRunReadsShortCooldownSurvivesCanceledSleep(t *testing.T) {
+	now := t0
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := scanClient(1, func(r *http.Request) (*http.Response, error) {
+		res := scanReply(429, map[string]string{"message": "limit"})
+		res.Header.Set("Retry-After", "3")
+		res.Header.Set("X-RateLimit-Remaining", "4500")
+		return res, nil
+	})
+	c.now = func() time.Time { return now }
+	c.sleep = func(context.Context, time.Duration) error {
+		now = now.Add(time.Second)
+		cancel()
+		return ctx.Err()
+	}
+	_, err := c.QueuedJobs(ctx, "acme/app")
+	if !errors.Is(err, context.Canceled) || c.PollDelay() != 2*time.Second || !errors.Is(c.checkRate(), core.ErrRateLimited) {
+		t.Fatalf("error=%v remaining=%v", err, c.PollDelay())
+	}
+	now = now.Add(2 * time.Second)
+	if err := c.checkRate(); err != nil {
+		t.Fatal(err)
+	}
 }
