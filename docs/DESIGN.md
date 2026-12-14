@@ -791,7 +791,13 @@ A failed poll after a paced one starts its backoff over at 5 s: the pace (up to 
 reset) is not a backoff, so a poll refused just before the reset doesn't wait out the pace again.
 The broker ticks every second and a repo is due 100 ms early, so a 1 s poll doesn't slip to 2 s.
 `BrokerStatus.API` holds each `core.APICounter` forge's `APIStats` by forge name.
-on `Work`, matches queued jobs (oldest first) to the request: a job matches when it asks for
+On `Work`, the broker rotates runner reservations across eligible repositories. It picks the
+least recently served forge and repository pair, then the oldest job, breaking ties by job ID
+and repository key. A lone repository can use every slot. Each reservation takes a turn even
+if registration fails. Turn history lives in one broker until restart. The forge chooses the
+actual matching job. This neither preempts running jobs nor coordinates turns across brokers.
+
+A job matches when it asks for
 `tentmaker` and every label it asks for is in the worker's labels for one of its platforms;
 refuses forks, denied repos (`deny_repo_patterns`), public repos without `allow_public`, and runs
 whose head repo differs; claims through `Claimer` (held by the granting broker, not the worker, so

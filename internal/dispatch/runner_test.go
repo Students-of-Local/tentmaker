@@ -924,3 +924,80 @@ func TestConcurrentWorkNeverOverServes(t *testing.T) {
 		t.Fatalf("offers = %d, grants = %d; want exactly 1", total, len(r.forge.Grants()))
 	}
 }
+
+// A matrix can have more jobs than the whole pool has slots. Check exact
+// reservations, including ordering and the tail after the other queue empties.
+func TestRunnerRepositoryTurns(t *testing.T) {
+	for _, slots := range []int{1, 5, 32} {
+		t.Run(fmt.Sprint(slots), func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools), runnerRepo(repoSite))
+			r.addJob(repoSite, func(j *core.Job) { j.Labels = []string{"tentmaker", "windows"} })
+			var old []core.Job
+			for i := 0; i < 29; i++ {
+				old = append(old, r.addJob(repoApp))
+			}
+			r.clk.Add(time.Second)
+			a, b := r.addJob(repoTools), r.addJob(repoTools)
+			want := append([]core.Job{old[0], a, old[1], b}, old[2:]...)
+			r.tick()
+			n := 0
+			for n < len(want) {
+				dev := fmt.Sprintf("node%d", n)
+				req := core.WorkRequest{Device: dev, Free: slots, Labels: WorkerLabels(dev, nil), Platforms: []core.Platform{linuxX64}}
+				resp, err := r.broker.Work(bg, req)
+				if err != nil || len(resp.Offers) != min(slots, len(want)-n) {
+					t.Fatalf("after %d reservations: %d offers, err %v", n, len(resp.Offers), err)
+				}
+				for _, off := range resp.Offers {
+					if off.Job.ID != want[n].ID || off.Job.Repo != want[n].Repo {
+						t.Fatalf("reservation %d = %s/%d, want %s/%d", n+1, off.Job.Repo, off.Job.ID, want[n].Repo, want[n].ID)
+					}
+					n++
+				}
+			}
+		})
+	}
+}
+
+func TestFailedRegistrationStillTakesATurn(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools))
+	r.addJob(repoApp)
+	next := r.addJob(repoTools)
+	r.tick()
+	req := core.WorkRequest{Device: "alpha", Free: 1, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+	r.forge.SetErr(fakeforge.MGrant, repoApp, errBoom)
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+		t.Fatalf("failed registration: %d offers, err %v", len(resp.Offers), err)
+	}
+	r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
+	req.OnlyRepoIdle = true // Includes a dry probe that must not take a turn.
+	resp, err := r.broker.Work(bg, req)
+	if err != nil || len(resp.Offers) != 1 || resp.Offers[0].Job.ID != next.ID {
+		t.Fatalf("second request must serve the other repository, got %d offers, err %v", len(resp.Offers), err)
+	}
+}
+
+func TestConcurrentRepositoryTurns(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools))
+	for _, repo := range []string{repoApp, repoTools} {
+		r.addJob(repo)
+		r.addJob(repo)
+	}
+	r.tick()
+	offers := make(chan core.Job, 2)
+	for _, dev := range []string{"alpha", "beta"} {
+		go func() {
+			resp, err := r.broker.Work(bg, core.WorkRequest{Device: dev, Free: 1, Labels: WorkerLabels(dev, nil), Platforms: []core.Platform{linuxX64}})
+			if err != nil || len(resp.Offers) != 1 {
+				t.Errorf("got %d offers, err %v", len(resp.Offers), err)
+				offers <- core.Job{}
+				return
+			}
+			offers <- resp.Offers[0].Job
+		}()
+	}
+	a, b := <-offers, <-offers
+	if a.Repo == b.Repo || a.ID == b.ID || len(r.forge.Grants()) != 2 {
+		t.Fatalf("reservations = %s/%d and %s/%d, want one per repo", a.Repo, a.ID, b.Repo, b.ID)
+	}
+}

@@ -85,9 +85,11 @@ type Broker struct {
 	// waitSince is when each waiting check job was first seen, by
 	// checkKey; memory only.
 	waitSince map[string]time.Time
+	turn      uint64 // runner reservation sequence, protected by mu
 }
 
 type repoState struct {
+	lastTurn uint64 // zero until this broker first reserves a runner
 	cfg      config.Repo
 	forge    string
 	mode     string
@@ -644,12 +646,25 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 		if !a.CreatedAt.Equal(c.CreatedAt) {
 			return a.CreatedAt.Before(c.CreatedAt)
 		}
-		return a.ID < c.ID
-	})
-	for _, c := range cands {
-		if !reserve || len(picks) >= req.Free {
-			break
+		if a.ID != c.ID {
+			return a.ID < c.ID
 		}
+		return cands[i].r.key() < cands[k].r.key()
+	})
+	// Each free slot goes to the least recently served eligible repo.
+	// Keep the age order for ties. Advance under the lock, before talking
+	// to the forge, so concurrent requests and failed grants take turns too.
+	for reserve && len(cands) > 0 && len(picks) < req.Free {
+		best := 0
+		for i := range cands {
+			if cands[i].r.lastTurn < cands[best].r.lastTurn {
+				best = i
+			}
+		}
+		c := cands[best]
+		cands = append(cands[:best], cands[best+1:]...)
+		b.turn++
+		c.r.lastTurn = b.turn
 		rec := &grantRec{Name: b.newNameLocked(req.Device), Kind: core.KindRunner, Device: req.Device,
 			Forge: c.r.forge, Repo: c.r.cfg.Name, Job: c.j, Platform: c.p, Labels: c.labels,
 			Granted: now, pending: true}
