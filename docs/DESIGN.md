@@ -239,7 +239,11 @@ the call at once with a `RateLimitError` (it matches `core.ErrRateLimited`), and
 until the wait ends or, when the primary limit reads 0, until its reset, without a request. Below
 a quarter of the limit (at least 400), `PollDelay` paces polls: what is left above `RateFloor`
 (200, kept for status posts, grants and deletes), spread over the time to the reset at 4 billed
-requests a poll, at most `PacedMax` (1 min) and never past the reset. `APIStats` counts every
+requests a poll, at most `PacedMax` (1 min) and never past the reset.
+When responses have different live reset times, the longest poll delay wins. The client
+tracks eight resets. Extra low balances pace at the one-minute cap until their last reset,
+with an unknown balance in status. A zero balance always blocks requests until its reset.
+An explicit retry wait can extend that block. `APIStats` counts every
 request, the 304s and the rate limited calls; `tentmaker status --json` shows them as
 `broker.api.<forge>`.
 

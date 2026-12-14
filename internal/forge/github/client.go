@@ -106,10 +106,11 @@ type Client struct {
 	etags    map[string]etagEntry
 	runJobs  map[int64]runJobsEntry
 	jobReads chan struct{} // shared across repositories, queue scans and runner identification
-	rateLeft int           // -1 = unknown
-	rateSeq  uint64        // version of the last accepted quota reading
-	rateSet  time.Time
-	rateMax  int // X-RateLimit-Limit; 0 = unknown
+
+	rateSeq       uint64 // version when a request started, compared per reset
+	rates         [8]rateWindow
+	exhausted     rateWindow // longest zero balance, even if all slots are in use
+	overflowUntil time.Time  // pace conservatively for additional low balances
 	// limitedUntil: a rate limit answer said to wait this long; calls fail
 	// at once until then.
 	limitedUntil time.Time
@@ -156,7 +157,6 @@ func New(o Options) *Client {
 		runJobs:   map[int64]runJobsEntry{},
 		jobReads:  make(chan struct{}, 8),
 		defBranch: map[string]defBranchEntry{},
-		rateLeft:  -1,
 	}
 	if c.base == "" {
 		c.base = DefaultBaseURL
@@ -295,8 +295,8 @@ func (c *Client) checkRate() error {
 	defer c.mu.Unlock()
 	now := c.now()
 	until := c.limitedUntil
-	if c.rateLeft == 0 && now.Before(c.rateSet) && c.rateSet.After(until) {
-		until = c.rateSet
+	if c.exhausted.reset.After(until) {
+		until = c.exhausted.reset
 	}
 	if now.Before(until) {
 		c.stats.RateLimited++
@@ -305,30 +305,56 @@ func (c *Client) checkRate() error {
 	return nil
 }
 
-// PollDelay implements core.PollPacer. While a rate limit answer's wait
-// runs it is the rest of that wait. While the limit is unknown, past its
-// reset or at least CheapFloor, it is 0. Below that, it spreads what is left
-// above RateFloor over the time to the reset at PollCost a poll, at most
-// PacedMax and never past the reset.
+type rateWindow struct {
+	left, limit int
+	reset       time.Time
+	seq         uint64
+}
+
+func (w rateWindow) delay(now time.Time) time.Duration {
+	remaining := w.reset.Sub(now)
+	if remaining <= 0 || w.left >= CheapFloor(w.limit) {
+		return 0
+	}
+	if w.left == 0 {
+		return remaining
+	}
+	d := PacedMax
+	if spare := w.left - RateFloor; spare > 0 {
+		d = remaining / time.Duration(spare) * PollCost
+	}
+	return min(d, PacedMax, remaining)
+}
+
+// Different endpoints may report different live resets. Pace by the
+// longest delay, then resume using the other readings as each expires.
+// Caller holds c.mu.
+func (c *Client) pacingLocked() (rateWindow, time.Duration) {
+	now := c.now()
+	best := rateWindow{left: -1}
+	var delay time.Duration
+	for _, w := range c.rates {
+		if w.reset.After(now) {
+			if d := w.delay(now); d > delay || (d == delay && w.seq > best.seq) {
+				best, delay = w, d
+			}
+		}
+	}
+	if d := min(PacedMax, c.overflowUntil.Sub(now)); d > delay {
+		best, delay = rateWindow{left: -1, reset: c.overflowUntil}, d
+	}
+	if d := c.exhausted.reset.Sub(now); d > 0 && d >= delay {
+		best, delay = c.exhausted, d
+	}
+	return best, max(delay, c.limitedUntil.Sub(now))
+}
+
+// PollDelay implements core.PollPacer.
 func (c *Client) PollDelay() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := c.now()
-	if now.Before(c.limitedUntil) {
-		return c.limitedUntil.Sub(now)
-	}
-	if c.rateLeft < 0 || !now.Before(c.rateSet) || c.rateLeft >= CheapFloor(c.rateMax) {
-		return 0
-	}
-	untilReset := c.rateSet.Sub(now)
-	if c.rateLeft == 0 {
-		return untilReset
-	}
-	d := PacedMax
-	if spare := c.rateLeft - RateFloor; spare > 0 {
-		d = untilReset / time.Duration(spare) * PollCost
-	}
-	return min(d, PacedMax, untilReset)
+	_, delay := c.pacingLocked()
+	return delay
 }
 
 // APIStats implements core.APICounter.
@@ -337,22 +363,14 @@ func (c *Client) APIStats() core.APIStats {
 	defer c.mu.Unlock()
 	s := c.stats
 	s.Billed = s.Requests - s.NotModified
-	s.RateLeft, s.RateLimit = c.rateLeft, c.rateMax
-	if c.rateLeft >= 0 {
-		s.RateReset = c.rateSet
-	}
+	w, _ := c.pacingLocked()
+	s.RateLeft, s.RateLimit, s.RateReset = w.left, w.limit, w.reset
 	return s
 }
 
-// CheapPolls implements core.CheapPoller. Every poll is an ETag-conditional
-// GET, and a 304 doesn't count against the primary rate limit, so polling
-// unchanged repos is free while plenty of the limit is left. It is true
-// while the limit is unknown (no response yet), the last reading is at or
-// above CheapFloor, or that reading's reset time has passed.
+// CheapPolls implements core.CheapPoller.
 func (c *Client) CheapPolls() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.rateLeft < 0 || c.rateLeft >= CheapFloor(c.rateMax) || !c.now().Before(c.rateSet)
+	return c.PollDelay() == 0
 }
 
 // CheapFloor is CheapPollMin or a quarter of limit, whichever is more:
@@ -365,32 +383,64 @@ func CheapFloor(limit int) int {
 	return CheapPollMin
 }
 
+// GitHub reports Unix seconds. Discard impossible dates (for example,
+// milliseconds read as seconds) instead of pinning a broker for years.
+func primaryReset(h http.Header, now time.Time) time.Time {
+	sec, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	if err != nil || sec <= 0 || sec > now.Add(24*time.Hour).Unix() {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
+}
+
 func (c *Client) noteRate(h http.Header, started uint64) {
-	left := h.Get("X-RateLimit-Remaining")
-	if left == "" {
+	n, err := strconv.Atoi(h.Get("X-RateLimit-Remaining"))
+	if err != nil || n < 0 {
 		return
 	}
-	n, err := strconv.Atoi(left)
-	if err != nil {
-		return
+	limit, err := strconv.Atoi(h.Get("X-RateLimit-Limit"))
+	if err != nil || limit < n {
+		limit = 0
 	}
-	reset, _ := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
-	limit, _ := strconv.Atoi(h.Get("X-RateLimit-Limit"))
-	until := time.Unix(reset, 0)
 	c.mu.Lock()
-	// Overlapping requests can finish in reverse order. Allow a fresh
-	// sequential reading to correct the estimate, but never revive a
-	// spent window or increase its balance from an overlapping request.
-	staleIncrease := started != c.rateSeq && n > c.rateLeft
-	if until.Before(c.rateSet) || (until.Equal(c.rateSet) && (c.rateLeft == 0 || staleIncrease)) {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	now := c.now()
+	until := primaryReset(h, now)
+	if !until.After(now) {
 		return
+	}
+	var slot *rateWindow
+	for i := range c.rates {
+		w := &c.rates[i]
+		if w.reset.Equal(until) {
+			if w.left == 0 {
+				return
+			}
+			// Overlapping replies can tighten either bound independently.
+			// A sequential correction can relax both.
+			if started < w.seq {
+				n = min(n, w.left)
+				limit = max(limit, w.limit)
+			} else if limit == 0 {
+				limit = w.limit
+			}
+			slot = w
+			break
+		}
+		if !w.reset.After(now) {
+			slot = w
+		}
 	}
 	c.rateSeq++
-	c.rateLeft = n
-	c.rateSet = until
-	c.rateMax = limit
-	c.mu.Unlock()
+	next := rateWindow{left: n, limit: limit, reset: until, seq: c.rateSeq}
+	if n == 0 && until.After(c.exhausted.reset) {
+		c.exhausted = next
+	}
+	if slot != nil {
+		*slot = next
+	} else if n > 0 && n < CheapFloor(limit) && until.After(c.overflowUntil) {
+		c.overflowUntil = until
+	}
 }
 
 // rateLimited reports whether a 403/429 is a rate limit, and how long to wait.
@@ -414,8 +464,7 @@ func RateLimitWait(status int, h http.Header, body []byte, now time.Time) (time.
 		}
 	}
 	if h.Get("X-RateLimit-Remaining") == "0" {
-		reset, _ := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
-		if d := time.Unix(reset, 0).Sub(now); d > 0 {
+		if d := primaryReset(h, now).Sub(now); d > 0 {
 			return d, true
 		}
 		return time.Second, true
