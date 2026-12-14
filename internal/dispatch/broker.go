@@ -797,12 +797,17 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 		// Skip futile reservations before taking another turn or mesh claim.
 		// Concurrent registrations may report deadlines in either order.
 		var limit *core.RateLimitError
-		if errors.As(err, &limit) && limit.Until.After(now) {
-			b.mu.Lock()
-			if r := b.repoLocked(rec.Forge, rec.Repo); r != nil && limit.Until.After(r.grantAt) {
-				r.grantAt = limit.Until
+		if errors.As(err, &limit) {
+			if limit == nil {
+				// A typed nil has no deadline and cannot format its error.
+				err = core.ErrRateLimited
+			} else if limit.Until.After(now) {
+				b.mu.Lock()
+				if r := b.repoLocked(rec.Forge, rec.Repo); r != nil && limit.Until.After(r.grantAt) {
+					r.grantAt = limit.Until
+				}
+				b.mu.Unlock()
 			}
-			b.mu.Unlock()
 		}
 		b.release(rec)
 		drop("grant", err)

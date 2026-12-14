@@ -1031,53 +1031,67 @@ func TestGrantCooldown(t *testing.T) {
 func TestGrantCooldownKeepsOtherWorkEligible(t *testing.T) {
 	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools))
 	r.addJob(repoApp)
-	for range 3 {
+	for range 4 {
 		r.addJob(repoTools)
 	}
 	r.tick()
 	r.forge.SetErr(fakeforge.MGrant, repoApp, &core.RateLimitError{Until: t0.Add(time.Minute)})
 	for i := 0; i < 4; i++ {
 		dev := fmt.Sprintf("node%d", i)
-		resp, err := r.broker.Work(bg, core.WorkRequest{Device: dev, Free: 1, Labels: WorkerLabels(dev, nil), Platforms: []core.Platform{linuxX64}})
-		if err != nil || (i == 0 && len(resp.Offers) != 0) || (i > 0 && (len(resp.Offers) != 1 || resp.Offers[0].Job.Repo != repoTools)) {
+		req := core.WorkRequest{Device: dev, Free: 1, Labels: WorkerLabels(dev, nil), Platforms: []core.Platform{linuxX64}}
+		if i > 0 {
+			req.OnlyRepoIdle = true
+			req.OnlyRepo = &core.CacheRepo{Forge: "github", Repo: repoTools}
+		}
+		resp, err := r.broker.Work(bg, req)
+		if err != nil || (i == 0 && len(resp.Offers) != 0) || (i > 0 && (len(resp.Offers) != 1 || resp.Offers[0].Job.Repo != repoTools || resp.Offers[0].Drain)) {
 			t.Fatalf("turn %d: %d offers, err %v", i, len(resp.Offers), err)
 		}
+	}
+	r.clk.Add(time.Minute)
+	req := core.WorkRequest{Device: "next", Free: 1, Labels: WorkerLabels("next", nil), Platforms: []core.Platform{linuxX64}, OnlyRepoIdle: true, OnlyRepo: &core.CacheRepo{Forge: "github", Repo: repoTools}}
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+		t.Fatal("idle device must drain again at expiry")
 	}
 }
 
 func TestGrantCooldownKeepsLongestDeadline(t *testing.T) {
-	r := newRig(t, runnerRepo(repoApp))
-	r.addJob(repoApp)
-	r.addJob(repoApp)
-	r.tick()
-	req := core.WorkRequest{Device: "alpha", Free: 2, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
-	// Both reservations predate either response.
-	b := r.broker
-	b.mu.Lock()
-	picks := b.pickLocked(req, nil, t0)
-	b.mu.Unlock()
-	if len(picks) != 2 {
-		t.Fatalf("got %d reservations", len(picks))
-	}
-	for i, wait := range []time.Duration{time.Minute, time.Second} {
-		r.forge.SetErr(fakeforge.MGrant, repoApp, &core.RateLimitError{Until: t0.Add(wait)})
-		if _, ok := b.realize(bg, req, picks[i], t0); ok {
-			t.Fatal("failed registration returned an offer")
-		}
-	}
-	r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
-	r.clk.Add(time.Minute - time.Nanosecond)
-	if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 0 {
-		t.Fatal("late reply shortened the wait")
-	}
-	r.clk.Add(time.Nanosecond)
-	if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 2 {
-		t.Fatal("did not resume at longer deadline")
+	for _, waits := range [][]time.Duration{{time.Minute, time.Second}, {time.Second, time.Minute}} {
+		t.Run(waits[0].String(), func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp))
+			r.addJob(repoApp)
+			r.addJob(repoApp)
+			r.tick()
+			req := core.WorkRequest{Device: "alpha", Free: 2, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+			// Both reservations predate either response.
+			b := r.broker
+			b.mu.Lock()
+			picks := b.pickLocked(req, nil, t0)
+			b.mu.Unlock()
+			if len(picks) != 2 {
+				t.Fatalf("got %d reservations", len(picks))
+			}
+			for i, wait := range waits {
+				r.forge.SetErr(fakeforge.MGrant, repoApp, &core.RateLimitError{Until: t0.Add(wait)})
+				if _, ok := b.realize(bg, req, picks[i], t0); ok {
+					t.Fatal("failed registration returned an offer")
+				}
+			}
+			r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
+			r.clk.Add(time.Minute - time.Nanosecond)
+			if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+				t.Fatal("late reply shortened the wait")
+			}
+			r.clk.Add(time.Nanosecond)
+			if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 2 {
+				t.Fatal("did not resume at longer deadline")
+			}
+		})
 	}
 }
 
 func TestGrantErrorsWithoutLiveDeadline(t *testing.T) {
-	for _, failure := range []error{errBoom, core.ErrRateLimited, &core.RateLimitError{}, &core.RateLimitError{Until: t0.Add(-time.Second)}} {
+	for _, failure := range []error{errBoom, (*core.RateLimitError)(nil), core.ErrRateLimited, &core.RateLimitError{}, &core.RateLimitError{Until: t0.Add(-time.Second)}} {
 		r := newRig(t, runnerRepo(repoApp))
 		r.addJob(repoApp)
 		r.tick()
