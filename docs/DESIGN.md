@@ -854,6 +854,14 @@ the device quarantined. Tests run every runner-mode case again against `fakeforg
 since the default fake reports `JobID` and once hid that every real GitHub job was stopped or
 quarantined its device (review r1 partA first-F1, sol-F1).
 
+The worker's running list initially shows the offer. Once the broker identifies the job,
+`WorkResponse.Confirm` carries optional `job_id` and `job_name` fields. For a matching source
+and runner the first positive ID sets the live display, including after a worker restart.
+If a name exceeds 512 bytes, is blank or contains nonprinting text, use the offered name
+when its ID matches and the name is safe. Otherwise show a numeric label.
+Older brokers omit these fields. The broker's grant continues to show the original job
+alongside `took_job`. This display data has no effect on history, trust or cache decisions.
+
 `WorkOffer.Cache` is the broker's word that the job may use its repo's persistent cache. Check
 jobs get it: the broker picks the commit and skips forks. A runner job gets it only when the repo
 is private and its fork PR workflows are off (`RepoInfo.ForkPolicy == "off"`, read at most an hour

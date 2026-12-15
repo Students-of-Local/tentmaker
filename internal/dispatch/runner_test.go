@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -999,5 +1000,125 @@ func TestConcurrentRepositoryTurns(t *testing.T) {
 	a, b := <-offers, <-offers
 	if a.Repo == b.Repo || a.ID == b.ID || len(r.forge.Grants()) != 2 {
 		t.Fatalf("reservations = %s/%d and %s/%d, want one per repo", a.Repo, a.ID, b.Repo, b.ID)
+	}
+}
+
+// A GitHub runner can start a different shard from the one it was offered.
+func TestRunningStatusUsesConfirmedJob(t *testing.T) {
+	for _, different := range []bool{true, false} {
+		r, w, offer, name := startedRunner(t)
+		taken := offer
+		if different {
+			taken = r.addJob(repoApp, func(j *core.Job) { j.Name = "audit shard 3/8" })
+		}
+		if err := r.forge.Take(name, taken.ID); err != nil {
+			t.Fatal(err)
+		}
+		check := func(w *Worker, want core.Job) {
+			t.Helper()
+			jobs := w.Status().Running
+			if len(jobs) != 1 || jobs[0].Name != name || jobs[0].JobID != want.ID || jobs[0].Job != want.Name {
+				t.Fatalf("want %d %q on %s, got %+v", want.ID, want.Name, name, jobs)
+			}
+		}
+		check(w.w, offer)
+		r.run(8*time.Second, 2*time.Second)
+		g := r.grantFor(name)
+		if g.JobID != offer.ID || g.Job != offer.Name || g.TookJob != taken.ID {
+			t.Fatalf("grant %+v", g)
+		}
+		check(w.w, taken)
+		check(r.newWorker(w), taken)
+		rec := w.w.baseRecord(w.w.st.Jobs[0])
+		if rec.JobID != offer.ID || rec.Job != offer.Name {
+			t.Fatal("display changed the underlying history input")
+		}
+	}
+}
+
+func TestRunningStatusConfirmationScope(t *testing.T) {
+	r, w, offer, name := startedRunner(t)
+	worker := w.w
+	peer := &jobRec{Name: name, Source: "other", Kind: core.KindRunner}
+	check := &jobRec{Name: name, Source: "alpha", Kind: core.KindCheck}
+	sibling := &jobRec{Name: "tm-alpha-00000000", Source: "alpha", Kind: core.KindRunner}
+	worker.st.Jobs = append(worker.st.Jobs, peer, check, sibling)
+	confirm := func(source string, id int64, label string) {
+		t.Helper()
+		data, err := json.Marshal(core.WorkResponse{Confirm: []core.RunnerJob{{Runner: name, JobID: id, JobName: label, Event: "push", HeadBranch: "main", Trusted: true}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire core.WorkResponse
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		worker.mu.Lock()
+		worker.confirmStatusLocked(source, wire.Confirm)
+		worker.mu.Unlock()
+	}
+	confirm("unrelated", 29, "wrong broker")
+	confirm("alpha", 0, "")
+	confirm("alpha", 0, "wrong")
+	confirm("alpha", -1, "wrong")
+	if got := worker.Status().Running[0]; got.JobID != offer.ID || got.Job != offer.Name {
+		t.Fatalf("invalid confirmation changed offer: %+v", got)
+	}
+	confirm("alpha", 42, "audit")
+	confirm("alpha", 42, "renamed")
+	confirm("alpha", 43, "different")
+	if got := worker.Status().Running[0]; got.JobID != 42 || got.Job != "audit" {
+		t.Fatalf("lost first assignment: %+v", got)
+	}
+	if peer.ConfirmedID != 0 || check.ConfirmedID != 0 || sibling.ConfirmedID != 0 {
+		t.Fatal("unrelated job was relabeled")
+	}
+	if r.grantFor(name).TookJob != 0 {
+		t.Fatal("display changed broker evidence")
+	}
+}
+
+func TestRunningStatusDisplayText(t *testing.T) {
+	for _, tc := range []struct {
+		id          int64
+		label, want string
+	}{
+		{1, "", "offered"}, {2, "", "job 2"}, {2, "new\nline", "job 2"}, {2, "\x1b[2J", "job 2"}, {2, " \t ", "job 2"},
+		{2, "\xff", "job 2"}, {2, strings.Repeat("é", 257), "job 2"}, {2, strings.Repeat("é", 256), strings.Repeat("é", 256)},
+	} {
+		w := &Worker{now: time.Now}
+		j := &jobRec{Name: "tm-test-12345678", Source: "broker", Kind: core.KindRunner, Job: "offered", JobID: 1}
+		w.st.Jobs = []*jobRec{j}
+		w.confirmStatusLocked("broker", []core.RunnerJob{{Runner: j.Name, JobID: tc.id, JobName: tc.label}})
+		if got := w.Status().Running[0]; got.JobID != tc.id || got.Job != tc.want {
+			t.Fatalf("name %q: got %q / %d, want %q / %d", tc.label, got.Job, got.JobID, tc.want, tc.id)
+		}
+	}
+}
+
+func TestRunningStatusMixedVersions(t *testing.T) {
+	type prior struct {
+		Runner     string `json:"runner"`
+		Event      string `json:"event"`
+		HeadBranch string `json:"head_branch"`
+		Trusted    bool   `json:"trusted,omitempty"`
+	}
+	old := prior{"tm-alpha-12345678", "push", "main", true}
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current core.RunnerJob
+	if err = json.Unmarshal(data, &current); err != nil || current.JobID != 0 || current.JobName != "" {
+		t.Fatalf("legacy broker: %+v err %v", current, err)
+	}
+	current.JobID, current.JobName = 63, "unit tests"
+	data, err = json.Marshal(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldWorker prior
+	if err = json.Unmarshal(data, &oldWorker); err != nil || oldWorker != old {
+		t.Fatalf("legacy worker: %+v err %v", oldWorker, err)
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Students-of-Local/tentmaker/internal/config"
 	"github.com/Students-of-Local/tentmaker/internal/core"
@@ -183,6 +185,9 @@ type jobRec struct {
 	Platform core.Platform  `json:"platform"`
 	Started  time.Time      `json:"started"`
 	Limits   core.Resources `json:"limits"`
+	// Status only. The offer remains intact for history reconciliation.
+	ConfirmedID   int64  `json:"confirmed_id,omitempty"`
+	ConfirmedName string `json:"confirmed_name,omitempty"`
 	// Stopping is why the job is being stopped, set while its Stop has not
 	// been confirmed. Such a job may still run, so it stays counted and
 	// blocks its executor; pollJobs retries the stop.
@@ -708,6 +713,41 @@ func (w *Worker) exposeLocked(source, name string) {
 	}
 }
 
+// Reject unsafe or oversized display text at both ends of the mesh.
+func displayJobName(s string) string {
+	if len(s) > 512 || !utf8.ValidString(s) || strings.TrimSpace(s) == "" {
+		return ""
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return ""
+		}
+	}
+	return s
+}
+
+// A runner takes one job. Repeated confirmations cannot relabel it.
+func (w *Worker) confirmStatusLocked(source string, cs []core.RunnerJob) {
+	for _, c := range cs {
+		if c.JobID <= 0 || c.Runner == "" {
+			continue
+		}
+		for _, j := range w.st.Jobs {
+			if j.Source != source || j.Kind != core.KindRunner || j.Name != c.Runner || j.ConfirmedID != 0 || j.kept() {
+				continue
+			}
+			j.ConfirmedID = c.JobID
+			j.ConfirmedName = displayJobName(c.JobName)
+			if j.ConfirmedName == "" && j.JobID == c.JobID {
+				j.ConfirmedName = displayJobName(j.Job)
+			}
+			if j.ConfirmedName == "" {
+				j.ConfirmedName = fmt.Sprintf("job %d", c.JobID)
+			}
+		}
+	}
+}
+
 // vouchLocked records source's word on its runners on this device: Trusted
 // while one runs, Cleared once it ended and was settled harmless. It only
 // marks runners already in Exposed, so a vouch never adds one, and a
@@ -1190,6 +1230,7 @@ func (w *Worker) exchange(ctx context.Context, now time.Time, d core.Decision, a
 				}
 			}
 		}
+		w.confirmStatusLocked(name, resp.Confirm)
 		w.confirmActionsLocked(name, resp.Confirm)
 		w.vouchLocked(name, resp.Confirm, resp.Cleared)
 		w.mu.Unlock()
@@ -1720,8 +1761,12 @@ func (w *Worker) Status() WorkerStatus {
 		if j.kept() {
 			continue
 		}
-		s.Running = append(s.Running, RunningJob{Name: j.Name, Source: j.Source, Kind: j.Kind, Repo: j.Repo, Job: j.Job,
-			JobID: j.JobID, Executor: j.Executor, Platform: j.Platform.String(), Started: j.Started, Starting: j.starting,
+		job, id := j.Job, j.JobID
+		if j.ConfirmedID > 0 {
+			job, id = j.ConfirmedName, j.ConfirmedID
+		}
+		s.Running = append(s.Running, RunningJob{Name: j.Name, Source: j.Source, Kind: j.Kind, Repo: j.Repo, Job: job,
+			JobID: id, Executor: j.Executor, Platform: j.Platform.String(), Started: j.Started, Starting: j.starting,
 			Expires: j.Expires})
 	}
 	for _, e := range w.execs {
