@@ -645,10 +645,11 @@ func (c *Client) JobReport(ctx context.Context, repo string, jobID, maxLog int64
 	if j.Status != "completed" {
 		return core.JobReport{}, nil
 	}
-	rep := core.JobReport{Conclusion: j.Conclusion, HeadSHA: j.HeadSHA, Workflow: j.Workflow}
-	if t, err := time.Parse(time.RFC3339, j.StartedAt); err == nil {
-		rep.StartedAt = t
+	if j.ID != jobID {
+		return core.JobReport{}, errors.New("github: unexpected job ID in job report")
 	}
+	rep := core.JobReport{Conclusion: j.Conclusion, HeadSHA: j.HeadSHA, Workflow: j.Workflow,
+		Name: j.Name, HTMLURL: j.HTMLURL, CreatedAt: parseTime(j.CreatedAt), StartedAt: parseTime(j.StartedAt)}
 	for _, s := range j.Steps {
 		if s.Conclusion == "failure" || s.Conclusion == "timed_out" {
 			rep.FailedStep = s.Name

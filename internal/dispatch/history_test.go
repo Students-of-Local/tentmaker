@@ -206,7 +206,8 @@ func TestBrokerForgeReports(t *testing.T) {
 	wr := r.addWorker("alpha", 1, linuxX64)
 
 	j, name := endJob(t, r, wr)
-	r.forge.SetReport(repoApp, j.ID, core.JobReport{HeadSHA: "abc1234def", Workflow: "CI", Conclusion: "failure", FailedStep: "go test", LogErr: errors.New("404")}, nil)
+	r.forge.SetReport(repoApp, j.ID, core.JobReport{Name: "verify", HTMLURL: "https://github.com/o/r/actions/runs/1/job/2",
+		CreatedAt: t0, HeadSHA: "abc1234def", Workflow: "CI", Conclusion: "failure", FailedStep: "go test", LogErr: errors.New("404")}, nil)
 	r.forge.Finish(name)
 	wr.ex.Exit(name)
 	r.run(10*time.Second, 2*time.Second)
@@ -217,7 +218,8 @@ func TestBrokerForgeReports(t *testing.T) {
 	got := rp.all()
 	if len(got) != 1 || got[0].ID != name || got[0].JobID != j.ID || got[0].Device != "alpha" ||
 		got[0].Conclusion != "failure" || got[0].FailedStep != "go test" || got[0].Log != nil ||
-		got[0].SHA != "abc1234def" || got[0].Workflow != "CI" {
+		got[0].Job != "verify" || got[0].RunURL != "https://github.com/o/r/actions/runs/1/job/2" ||
+		!got[0].QueuedAt.Equal(t0) || got[0].SHA != "abc1234def" || got[0].Workflow != "CI" {
 		t.Fatalf("reports = %+v", got)
 	}
 

@@ -490,6 +490,9 @@ type JobInspector interface {
 // "timed_out", ...); it is "" while the job is not completed. Log is the
 // tail of the job's own log (step output), raw; the caller redacts it.
 type JobReport struct {
+	// The runner may have taken a different job from the original offer.
+	Name, HTMLURL string
+	CreatedAt     time.Time
 	// HeadSHA, Workflow and StartedAt identify the job, so a broker's copy
 	// of a peer's record matches a query by commit.
 	HeadSHA    string

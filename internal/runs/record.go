@@ -5,9 +5,13 @@
 package runs
 
 import (
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Conclusions. A job that ended is one of the first five; a job still on
@@ -101,14 +105,49 @@ type ForgeReport struct {
 	JobID, RunID                 int64
 	RunURL                       string
 	SHA, Workflow                string
-	StartedAt, EndedAt           time.Time
+	QueuedAt, StartedAt, EndedAt time.Time
 	Conclusion, FailedStep       string
 	Log                          []byte // raw; nil when it could not be read
+}
+
+// applyAssignment discards all offer-specific fields together, including a
+// queue timestamp that would otherwise charge this runner for another job.
+func (r *Record) applyAssignment(f Record) {
+	if r.Kind != "runner" || f.Kind != "runner" || r.JobID <= 0 || f.JobID <= 0 || r.JobID == f.JobID ||
+		r.LogSource == LogForge || r.Repo == "" {
+		return
+	}
+	r.JobID, r.RunID, r.Job, r.RunURL = f.JobID, f.RunID, f.Job, f.RunURL
+	r.Ref, r.SHA, r.Workflow, r.QueuedAt = "", f.SHA, f.Workflow, f.QueuedAt
+	r.checkDisplay()
+}
+
+// A broker copy may come from an older peer over the mesh.
+func (r *Record) checkDisplay() {
+	if len(r.Job) > 512 || !utf8.ValidString(r.Job) || strings.TrimSpace(r.Job) == "" ||
+		strings.IndexFunc(r.Job, func(c rune) bool { return !unicode.IsPrint(c) }) >= 0 {
+		r.Job = ""
+	}
+	if r.RunURL != "" {
+		u, err := url.Parse(r.RunURL)
+		path := "/" + r.Repo + "/actions/runs/" + strconv.FormatInt(r.RunID, 10)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+			u.User != nil || u.RawQuery != "" || u.Fragment != "" || r.RunID <= 0 ||
+			(!strings.EqualFold(u.Path, path) && !strings.EqualFold(u.Path, path+"/job/"+strconv.FormatInt(r.JobID, 10))) {
+			r.RunURL = ""
+		}
+	}
 }
 
 // ApplyForge puts the forge's conclusion and failed step on r. A job
 // Tentmaker ended keeps its note.
 func (r *Record) ApplyForge(rep ForgeReport) {
+	if r.JobID > 0 && rep.JobID > 0 && r.JobID != rep.JobID {
+		if r.LogSource == LogForge || r.ID != rep.ID || r.Device != rep.Device || r.Forge != rep.Forge || !strings.EqualFold(r.Repo, rep.Repo) {
+			return
+		}
+		r.applyAssignment(rep.identity())
+	}
 	if c := ForgeConclusion(rep.Conclusion); c != Unknown || r.Conclusion == "" {
 		r.Conclusion = c
 	}
@@ -129,15 +168,19 @@ func (r *Record) ApplyForge(rep ForgeReport) {
 	}
 }
 
+func (rep ForgeReport) identity() Record {
+	return Record{ID: rep.ID, Kind: "runner", Forge: rep.Forge, Repo: rep.Repo, Job: rep.Job, JobID: rep.JobID,
+		RunID: rep.RunID, RunURL: rep.RunURL, Device: rep.Device, EndedAt: rep.EndedAt,
+		SHA: rep.SHA, Workflow: rep.Workflow, StartedAt: rep.StartedAt, QueuedAt: rep.QueuedAt}
+}
+
 // Record is the record a broker keeps for a peer's job it has a forge
 // result for; the pool merges it into the peer's own record. It is marked
 // LogForge even when the log could not be read (HasLog then stays false).
 func (rep ForgeReport) Record() Record {
-	r := Record{ID: rep.ID, Kind: "runner", Forge: rep.Forge, Repo: rep.Repo, Job: rep.Job, JobID: rep.JobID,
-		RunID: rep.RunID, RunURL: rep.RunURL, Device: rep.Device, EndedAt: rep.EndedAt}
-	r.ApplyForge(rep)
-	r.SHA, r.Workflow, r.StartedAt = rep.SHA, rep.Workflow, rep.StartedAt
-	r.LogSource = LogForge
+	r := rep.identity()
+	r.checkDisplay()
+	r.Conclusion, r.FailedStep, r.LogSource = ForgeConclusion(rep.Conclusion), rep.FailedStep, LogForge
 	return r
 }
 
@@ -258,6 +301,7 @@ func Apply(recs []Record, q Query) []Record {
 // withForge is dev's record with the conclusion a broker read from the
 // forge.
 func withForge(dev, forge Record) Record {
+	dev.applyAssignment(forge)
 	dev.Conclusion, dev.FailedStep = forge.Conclusion, forge.FailedStep
 	if dev.SHA == "" {
 		dev.SHA = forge.SHA
@@ -296,17 +340,17 @@ func SortNewest(recs []Record) {
 }
 
 // Merge joins the record lists of several devices into one, newest first.
-// A record two lists both carry (the same device and id) is kept once: the
+// The same device and ID within a forge and repository are kept once: the
 // ended copy wins over a running one; an ended device copy takes the
 // conclusion of a broker's forge copy (LogSource LogForge); else the first
 // seen wins.
 func Merge(lists ...[]Record) []Record {
-	type key struct{ device, id string }
+	type key struct{ device, id, repo, forge string }
 	seen := map[key]int{}
 	var out []Record
 	for _, l := range lists {
 		for _, r := range l {
-			k := key{r.Device, r.ID}
+			k := key{r.Device, r.ID, strings.ToLower(r.Repo), r.Forge}
 			if i, ok := seen[k]; ok {
 				switch {
 				case !out[i].Ended() && r.Ended():

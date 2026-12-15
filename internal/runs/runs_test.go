@@ -480,3 +480,75 @@ func TestForgeCopyMatchesAQueryBySHA(t *testing.T) {
 		t.Fatalf("merged = %+v", m)
 	}
 }
+
+// The GitHub runner took a different job. Retaining even the original
+// queue timestamp makes a three-minute wait look like nearly two hours.
+func TestReassignedHistory(t *testing.T) {
+	worker := Record{ID: "tm-box-1", Device: "box", Kind: "runner", Forge: "github", Repo: "o/r",
+		JobID: 1, RunID: 11, Job: "proof", RunURL: "https://github.com/o/r/actions/runs/11/job/1",
+		Ref: "old", SHA: "old", Workflow: "old", QueuedAt: t0.Add(-112 * time.Minute), StartedAt: t0, EndedAt: t0.Add(time.Minute),
+		Conclusion: Unknown, LogSource: LogRunnerDiag, Slot: 2, Note: "keep", CPUSeconds: 23, Tests: &TestSummary{Passed: 4}}
+	actual := ForgeReport{ID: worker.ID, Device: worker.Device, Forge: worker.Forge, Repo: worker.Repo,
+		JobID: 2, RunID: 22, Job: "verify", RunURL: "https://github.com/o/r/actions/runs/22/job/2",
+		SHA: "new", Workflow: "CI", QueuedAt: t0.Add(-3 * time.Minute), StartedAt: t0.Add(5 * time.Second), EndedAt: worker.EndedAt,
+		Conclusion: "success"}
+	for _, sparse := range []bool{false, true} {
+		rep := actual
+		if sparse {
+			rep.Job, rep.RunURL, rep.Workflow, rep.SHA, rep.QueuedAt = "", "", "", "", time.Time{}
+		} else {
+			rep.Log = []byte("ok")
+		}
+		local := worker
+		local.ApplyForge(rep)
+		peer := rep.Record()
+		peer.HasLog = rep.Log != nil
+		for _, got := range []Record{local, Merge([]Record{worker}, []Record{peer})[0], Merge([]Record{peer}, []Record{worker})[0]} {
+			want := worker
+			want.JobID, want.RunID, want.Job, want.RunURL = 2, 22, rep.Job, rep.RunURL
+			want.Ref, want.SHA, want.Workflow, want.QueuedAt = "", rep.SHA, rep.Workflow, rep.QueuedAt
+			want.Conclusion = Success
+			if !sparse {
+				want.LogSource = LogForge
+			}
+			if got != want || (!sparse && got.QueueWait() != 3*time.Minute) || (sparse && got.QueueWait() != 0) {
+				t.Fatalf("got %+v, want %+v", got, want)
+			}
+		}
+	}
+	for _, id := range []int64{-1, 0, 1} {
+		rep := actual
+		rep.JobID = id
+		got := worker
+		got.ApplyForge(rep)
+		if got.JobID != worker.JobID || got.Job != worker.Job || got.QueuedAt != worker.QueuedAt {
+			t.Fatal("overwrote unchanged or unknown assignment")
+		}
+	}
+	for _, change := range []func(*Record){
+		func(r *Record) { r.ID = "tm-box-2" }, func(r *Record) { r.Device = "other" },
+		func(r *Record) { r.Repo = "other/repo" }, func(r *Record) { r.Forge = "other" },
+	} {
+		peer := actual.Record()
+		change(&peer)
+		for _, got := range [][]Record{Merge([]Record{worker}, []Record{peer}), Merge([]Record{peer}, []Record{worker})} {
+			if len(got) != 2 {
+				t.Fatal("combined unrelated records")
+			}
+		}
+	}
+	peer := actual.Record()
+	confirmed := worker
+	confirmed.LogSource = LogForge
+	before := confirmed
+	confirmed.ApplyForge(actual)
+	if confirmed != before {
+		t.Fatal("overwrote a conflicting forge record")
+	}
+	peer.Job, peer.RunURL = "verify\nnext", "javascript:bad"
+	for _, got := range []Record{Merge([]Record{worker}, []Record{peer})[0], Merge([]Record{peer}, []Record{worker})[0]} {
+		if got.Job != "" || got.RunURL != "" {
+			t.Fatal("accepted unsafe display data")
+		}
+	}
+}
