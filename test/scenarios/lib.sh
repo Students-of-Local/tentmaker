@@ -256,8 +256,13 @@ tm_repo_add_fresh() {
 			refs+=("$BASE:refs/heads/$b")
 			leases+=("--force-with-lease=refs/heads/$b:")
 		done
-		push_origin --atomic "${leases[@]}" origin "${refs[@]}" || die "cannot seed scenario branches"
-		printf '%s\n' "$@" >>"$W/branches"
+		if LC_ALL=C push_origin --atomic "${leases[@]}" origin "${refs[@]}" 2>"$W/seed-error"; then
+			printf '%s\n' "$@" >>"$W/branches"
+		elif grep -Fxq 'fatal: the receiving end does not support --atomic push' "$W/seed-error"; then
+			log "atomic push unavailable, registering branches without seeds"
+		else
+			die "cannot seed scenario branches"
+		fi
 	fi
 	tm_repo_add "$@"
 }

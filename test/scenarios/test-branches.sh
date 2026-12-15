@@ -25,6 +25,12 @@ head_of() { git --git-dir="$work/origin" rev-parse --verify "refs/heads/$1"; }
 first=$(branch first)
 later=$(branch later)
 tm_repo_add_fresh "$first"
+test "$(grep -cx -- --branch "$work/args")" = 1
+grep -Fxq "$first" "$work/args"
+if (tm_repo_add_fresh "$first" main) >"$work/prefix" 2>&1; then
+	echo "accepted a branch outside the scenario" >&2
+	exit 1
+fi
 test ! -s "$W/branches"
 tm_repo_add_fresh "$first" "$later"
 test "$(head_of "$first")" = "$BASE"
@@ -49,8 +55,19 @@ test "$(git --git-dir="$work/origin" for-each-ref refs/heads | wc -l)" -eq 2
 delete_branches
 test -z "$(git --git-dir="$work/origin" for-each-ref refs/heads)"
 
+# A server without atomic pushes keeps the original registration path.
+git --git-dir="$work/origin" config receive.advertiseAtomic false
+: > "$work/args"
+tm_repo_add_fresh "$first" "$later"
+test "$(grep -cx -- --branch "$work/args")" = 2
+test ! -s "$W/branches"
+test -z "$(git --git-dir="$work/origin" for-each-ref refs/heads)"
+git --git-dir="$work/origin" config receive.advertiseAtomic true
+
 # Never seed a checkout that already has a runnable workflow.
 BASE=$job
+: > "$work/args"
 tm_repo_add_fresh "$first" "$later"
+test "$(grep -cx -- --branch "$work/args")" = 2
 test ! -s "$W/branches"
 test -z "$(git --git-dir="$work/origin" for-each-ref refs/heads)"
