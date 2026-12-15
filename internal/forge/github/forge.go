@@ -183,6 +183,11 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 		return len(page.Jobs), nil
 	})
 	if err != nil {
+		// A failed first scan never reaches runJobs. Drop its pages
+		// here because forgetRuns cannot discover them later.
+		if !ok {
+			c.forget(fmt.Sprintf("%s/actions/runs/%d/jobs?", rp, run.ID))
+		}
 		return nil, err
 	}
 	c.mu.Lock()

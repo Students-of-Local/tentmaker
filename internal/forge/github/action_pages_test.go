@@ -133,3 +133,82 @@ func BenchmarkActionPages(b *testing.B) {
 		})
 	}
 }
+
+// A failed first read has no runJobs entry for forgetRuns to sweep.
+func TestActionPageFailedFirstRead(t *testing.T) {
+	h := newHarness(t)
+	h.f.etagJSON(queuedURI, `"runs"`, runList(mkRun(1, "acme/app", t0, "same")))
+	h.f.etagJSON(inProgressURI, `"empty"`, runList())
+	first := make([]map[string]any, perPage)
+	for i := range first {
+		first[i] = mkJob(int64(i+1), 1, "queued", t0)
+	}
+	h.f.etagJSON(jobsURI(1), `"first"`, jobList(first...))
+	second := strings.TrimSuffix(jobsURI(1), "1") + "2"
+	h.f.etagJSON(second, `"invalid"`, map[string]any{"jobs": "bad"})
+	if _, err := h.c.QueuedJobs(t.Context(), "acme/app"); err == nil {
+		t.Fatal("accepted malformed page")
+	}
+	h.f.etagJSON(queuedURI, `"gone"`, runList())
+	if jobs, err := h.c.QueuedJobs(t.Context(), "acme/app"); err != nil || len(jobs) != 0 {
+		t.Fatalf("jobs=%v err=%v", jobs, err)
+	}
+	if h.c.etags[jobsURI(1)] != nil || h.c.etags[second] != nil {
+		t.Fatal("failed initial scan left orphaned job pages")
+	}
+}
+
+func TestActionPageLateRevalidation(t *testing.T) {
+	for _, evict := range []bool{false, true} {
+		t.Run(fmt.Sprintf("evict=%t", evict), func(t *testing.T) {
+			sent, release := make(chan struct{}), make(chan struct{})
+			calls := 0
+			c := New(Options{Token: func(context.Context) (string, error) { return "test", nil }, HTTP: &http.Client{Transport: scanTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				tag := r.Header.Get("If-None-Match")
+				if calls == 2 {
+					close(sent)
+					<-release
+					if tag != `"A"` {
+						return nil, fmt.Errorf("delayed request used tag %q", tag)
+					}
+					return scanReply(304, nil), nil
+				}
+				id, version := int64(2), `"B"`
+				if calls == 1 {
+					id, version = 1, `"A"`
+				}
+				if calls == 3 && evict && tag != "" {
+					return nil, fmt.Errorf("evicted tag %q", tag)
+				}
+				if calls == 4 && tag != `"B"` {
+					return nil, fmt.Errorf("lost new tag: %q", tag)
+				}
+				res := scanReply(200, runList(mkRun(id, "acme/app", t0, "u")))
+				res.Header.Set("ETag", version)
+				return res, nil
+			})}})
+			check := func(want int64) {
+				runs, err := c.listRuns(t.Context(), "/repos/acme/app", "queued")
+				if err != nil || len(runs) != 1 || runs[0].ID != want {
+					t.Errorf("want run %d, got %v, err=%v", want, runs, err)
+				}
+			}
+			check(1)
+			done := make(chan struct{})
+			go func() { defer close(done); check(1) }()
+			<-sent
+			if evict {
+				c.forgetExact(queuedURI)
+			} else {
+				check(2)
+			}
+			close(release)
+			<-done
+			check(2)
+			if evict {
+				check(2)
+			}
+		})
+	}
+}
