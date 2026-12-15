@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -119,18 +120,37 @@ func firstNonEmpty(a, b string) string {
 	return b
 }
 
+// A 304 confirms the entry sent with this request. Another scan may
+// already have replaced or evicted it by the time the response arrives.
+// Keep the decoded page with that exact entry, including any decode error.
+type actionPage struct {
+	WorkflowRuns []apiRun `json:"workflow_runs"`
+	Jobs         []apiJob `json:"jobs"`
+}
+
+func (r response) actions() (*actionPage, error) {
+	e := r.entry
+	if e == nil {
+		var p actionPage
+		return &p, json.Unmarshal(r.body, &p)
+	}
+	e.pageOnce.Do(func() {
+		e.page = &actionPage{}
+		e.pageErr = json.Unmarshal(e.body, e.page)
+	})
+	return e.page, e.pageErr
+}
+
 // listRuns lists every run of repo with status, all pages, conditionally.
 func (c *Client) listRuns(ctx context.Context, rp, status string) ([]apiRun, error) {
 	var runs []apiRun
-	err := c.pages(ctx, rp+"/actions/runs?status="+status, true, func(b []byte) (int, error) {
-		var page struct {
-			WorkflowRuns []apiRun `json:"workflow_runs"`
-		}
-		if err := json.Unmarshal(b, &page); err != nil {
+	err := c.pages(ctx, rp+"/actions/runs?status="+status, true, func(res response) (int, error) {
+		page, err := res.actions()
+		if err != nil {
 			return 0, err
 		}
 		if runs == nil {
-			runs = page.WorkflowRuns
+			runs = slices.Clip(page.WorkflowRuns)
 		} else {
 			runs = append(runs, page.WorkflowRuns...)
 		}
@@ -150,15 +170,13 @@ func (c *Client) jobsOf(ctx context.Context, repo, rp string, run apiRun, now ti
 		return cached.jobs, nil
 	}
 	var jobs []apiJob
-	err := c.pages(ctx, fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest", rp, run.ID), true, func(b []byte) (int, error) {
-		var page struct {
-			Jobs []apiJob `json:"jobs"`
-		}
-		if err := json.Unmarshal(b, &page); err != nil {
+	err := c.pages(ctx, fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest", rp, run.ID), true, func(res response) (int, error) {
+		page, err := res.actions()
+		if err != nil {
 			return 0, err
 		}
 		if jobs == nil {
-			jobs = page.Jobs
+			jobs = slices.Clip(page.Jobs)
 		} else {
 			jobs = append(jobs, page.Jobs...)
 		}
@@ -283,7 +301,6 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 	}
 	now := c.now()
 	seen := map[int64]bool{}
-	jobSeen := map[int64]bool{}
 	var reads []runRead
 	lists, err := c.listBoth(ctx, rp, "queued", "in_progress")
 	if err != nil {
@@ -309,7 +326,21 @@ func (c *Client) QueuedJobs(ctx context.Context, repo string) ([]core.Job, error
 	if err := c.readJobs(ctx, repo, rp, reads, now); err != nil {
 		return nil, err
 	}
+	// Reserve only the queued rows. A nearly complete run can have
+	// hundreds of finished jobs and just one waiting for a runner.
+	n := 0
+	for _, item := range reads {
+		for i := range item.jobs {
+			if item.jobs[i].Status == "queued" {
+				n++
+			}
+		}
+	}
 	var out []core.Job
+	if n > 0 {
+		out = make([]core.Job, 0, n)
+	}
+	jobSeen := make(map[int64]bool, n)
 	for _, item := range reads {
 		for _, j := range item.jobs {
 			if j.Status != "queued" || jobSeen[j.ID] {

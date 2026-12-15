@@ -98,7 +98,7 @@ func (c *Client) defaultBranch(ctx context.Context, rp string) (string, error) {
 
 func (c *Client) openPRHeads(ctx context.Context, rp, repo string) ([]core.Commit, error) {
 	var out []core.Commit
-	err := c.pages(ctx, rp+"/pulls?state=open", true, func(b []byte) (int, error) {
+	err := c.pages(ctx, rp+"/pulls?state=open", true, func(res response) (int, error) {
 		var prs []struct {
 			Number int `json:"number"`
 			User   struct {
@@ -110,7 +110,7 @@ func (c *Client) openPRHeads(ctx context.Context, rp, repo string) ([]core.Commi
 				Repo *apiRepoRef `json:"repo"`
 			} `json:"head"`
 		}
-		if err := json.Unmarshal(b, &prs); err != nil {
+		if err := json.Unmarshal(res.body, &prs); err != nil {
 			return 0, err
 		}
 		for _, pr := range prs {
@@ -254,14 +254,14 @@ func (c *Client) Statuses(ctx context.Context, repo, sha string) (map[string]str
 		return nil, err
 	}
 	out := map[string]string{}
-	err = c.pages(ctx, rp+"/commits/"+sha+"/status", true, func(b []byte) (int, error) {
+	err = c.pages(ctx, rp+"/commits/"+sha+"/status", true, func(res response) (int, error) {
 		var page struct {
 			Statuses []struct {
 				Context string `json:"context"`
 				State   string `json:"state"`
 			} `json:"statuses"`
 		}
-		if err := json.Unmarshal(b, &page); err != nil {
+		if err := json.Unmarshal(res.body, &page); err != nil {
 			return 0, err
 		}
 		for _, s := range page.Statuses {
