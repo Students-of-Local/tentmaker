@@ -115,7 +115,9 @@ type ForgeReport struct {
 // Keep the worker's timing and usage, but never mix one job's queue or
 // commit with another job's result. A missing log does not undo confirmation.
 func (r *Record) applyAssignment(f *Record) bool {
-	if r.ID != f.ID || r.Device != f.Device || r.Forge != f.Forge || !strings.EqualFold(r.Repo, f.Repo) {
+	// Legacy results without job IDs can omit the forge.
+	legacy := r.JobID == 0 && f.JobID == 0 && f.Forge == ""
+	if r.ID != f.ID || r.Device != f.Device || (!legacy && r.Forge != f.Forge) || !strings.EqualFold(r.Repo, f.Repo) {
 		return false
 	}
 	if r.JobID <= 0 || f.JobID <= 0 {
