@@ -592,13 +592,18 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 			continue
 		}
 		var idle []*grantRec
-		took := map[int64]bool{}
+		reserved := map[int64]bool{}
 		for _, g := range b.grants {
 			if g.Kind != core.KindRunner || g.Forge != r.forge || g.Repo != r.cfg.Name {
 				continue
 			}
 			if g.TookJob != 0 {
-				took[g.TookJob] = true
+				reserved[g.TookJob] = true
+			} else if g.Busy && !g.Ended && !g.Settled && !r.lastPoll.After(g.BusySince) {
+				// A poll precedes the busy check in the same tick. Keep the
+				// offer reserved until a newer poll or a confirmed assignment:
+				// the forge may have given this runner a different job.
+				reserved[g.Job.ID] = true
 			}
 			if !g.Busy && !g.Ended && !g.Settled {
 				idle = append(idle, g)
@@ -615,7 +620,7 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 				b.noteRefusal(j, why)
 				continue
 			}
-			if took[j.ID] {
+			if reserved[j.ID] {
 				continue
 			}
 			// An idle runner whose labels cover the job will be handed it
