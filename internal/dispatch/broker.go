@@ -99,6 +99,7 @@ type repoState struct {
 	next     time.Time
 	lastPoll time.Time
 	lastErr  string
+	grantAt  time.Time      // earliest next runner reservation after a registration rate limit
 	departed [4]departedJob // GitHub lookup hints, never persisted
 	queued   []core.Job     // runner mode: the last poll, oldest first
 	heads    []*checkHead   // checks mode: commits to test
@@ -581,7 +582,7 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 	}
 	var cands []cand
 	for _, r := range b.repos {
-		if r.mode != "runner" || r.denied {
+		if r.mode != "runner" || r.denied || now.Before(r.grantAt) {
 			continue
 		}
 		if why := b.repoRefusalLocked(r, now); why != "" {
@@ -795,6 +796,21 @@ func (b *Broker) realize(ctx context.Context, req core.WorkRequest, rec *grantRe
 	g, err := f.Grant(fctx, rec.Repo, rec.Name, rec.Labels)
 	cancel()
 	if err != nil {
+		// Skip futile reservations before taking another turn or mesh claim.
+		// Concurrent registrations may report deadlines in either order.
+		var limit *core.RateLimitError
+		if errors.As(err, &limit) {
+			if limit == nil {
+				// A typed nil has no deadline and cannot format its error.
+				err = core.ErrRateLimited
+			} else if limit.Until.After(now) {
+				b.mu.Lock()
+				if r := b.repoLocked(rec.Forge, rec.Repo); r != nil && limit.Until.After(r.grantAt) {
+					r.grantAt = limit.Until
+				}
+				b.mu.Unlock()
+			}
+		}
 		b.release(rec)
 		drop("grant", err)
 		return core.WorkOffer{}, false
