@@ -340,16 +340,44 @@ func checkFirstJob(ctx context.Context, in DoctorInput) []Finding {
 	if in.Now != nil {
 		now = in.Now
 	}
-	var out []Finding
+	fr, ok := in.Forges.Forges["github"].(core.FirstJobReporter)
+	if !ok {
+		return nil
+	}
+
+	// All repositories share one check deadline. Overlap a bounded number
+	// of independent reads, then report every result in configuration order.
+	type result struct {
+		repo config.Repo
+		job  core.FirstJob
+		err  error
+	}
+	var results []result
 	for _, r := range in.Config.Repos {
-		if RepoForge(r) != "github" || (r.Mode != "" && r.Mode != "runner") {
-			continue
+		if RepoForge(r) == "github" && (r.Mode == "" || r.Mode == "runner") {
+			results = append(results, result{repo: r})
 		}
-		fr, ok := in.Forges.Forges["github"].(core.FirstJobReporter)
-		if !ok {
-			continue
-		}
-		fj, err := fr.FirstJob(ctx, r.Name)
+	}
+	pending := make(chan *result, len(results))
+	for i := range results {
+		pending <- &results[i]
+	}
+	close(pending)
+	var wg sync.WaitGroup
+	for range min(4, len(results)) {
+		wg.Go(func() {
+			for item := range pending {
+				if item.err = ctx.Err(); item.err == nil {
+					item.job, item.err = fr.FirstJob(ctx, item.repo.Name)
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	var out []Finding
+	for _, item := range results {
+		r, fj, err := item.repo, item.job, item.err
 		if rf, ok := rateLimitFinding("first-job", Warn, r.Name, err, now()); ok {
 			out = append(out, rf)
 			continue
