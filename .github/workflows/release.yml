@@ -104,21 +104,14 @@ jobs:
               --verify-tag --title "Tentmaker $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
           fi
 
-  dev:
+  # Compile in parallel with the release tests. Only dev can publish.
+  build-dev:
     if: github.ref == 'refs/heads/main'
-    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Two dev releases never interleave. With cancel-in-progress false,
-    # GitHub lets the running dev release finish and cancels only a pending
-    # one: a newer push waits, and replaces any older push still waiting.
-    concurrency:
-      group: release-dev
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      manifest: ${{ steps.digest.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,6 +142,54 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: scripts/build.sh "$VERSION"
+      - id: digest
+        run: |
+          digest=$(sha256sum dist/SHA256SUMS)
+          echo "manifest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  dev:
+    if: github.ref == 'refs/heads/main'
+    needs: [test, build-dev]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Two dev releases never interleave. With cancel-in-progress false,
+    # GitHub lets the running dev release finish and cancels only a pending
+    # one: a newer push waits, and replaces any older push still waiting.
+    concurrency:
+      group: release-dev
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-${{ github.sha }}
+          path: dist
+      - name: verify all six archives before attesting or moving the tag
+        env:
+          MANIFEST: ${{ needs.build-dev.outputs.manifest }}
+          VERSION: ${{ needs.build-dev.outputs.version }}
+        run: |
+          [[ "$VERSION" == *-dev.*."${GITHUB_SHA:0:7}" ]]
+          cd dist
+          [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --strict -c -
+          set -- *
+          test "$#" -eq 7
+          sha256sum tentmaker_{darwin,linux}_{amd64,arm64}.tar.gz tentmaker_windows_{amd64,arm64}.zip | cmp - SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -166,7 +207,7 @@ jobs:
       - name: replace the dev release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build-dev.outputs.version }}
         run: |
           notes="Rolling dev build $VERSION from $GITHUB_SHA. Install: curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/scripts/install.sh | sh -s -- --channel dev"
           if gh release view dev >/dev/null 2>&1; then
