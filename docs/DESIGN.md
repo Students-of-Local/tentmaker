@@ -798,7 +798,10 @@ The broker ticks every second and a repo is due 100 ms early, so a 1 s poll does
 On `Work`, the broker rotates runner reservations across eligible repositories. It picks the
 least recently served forge and repository pair, then the oldest job, breaking ties by job ID
 and repository key. A lone repository can use every slot. Each reservation takes a turn even
-if registration fails. Turn history lives in one broker until restart. The forge chooses the
+if registration fails. If the forge gives a rate limit deadline for registration, the broker
+skips new runner reservations for that repository until the latest such deadline. Other
+repositories and brokers remain eligible. Polling and active runners continue as usual.
+Turn history and registration deadlines live in one broker until restart. The forge chooses the
 actual matching job. This neither preempts running jobs nor coordinates turns across brokers.
 
 A job matches when it asks for

@@ -1001,3 +1001,135 @@ func TestConcurrentRepositoryTurns(t *testing.T) {
 		t.Fatalf("reservations = %s/%d and %s/%d, want one per repo", a.Repo, a.ID, b.Repo, b.ID)
 	}
 }
+
+// A worker kept requesting a queued runner while the client already knew
+// the registration deadline. Check the scheduling and claim costs too.
+func TestGrantCooldown(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp))
+	c := &claimer{}
+	r.broker = r.newBroker(r.cfg, "", c)
+	job := r.addJob(repoApp)
+	r.tick()
+	req := core.WorkRequest{Device: "alpha", Free: 1, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+	r.forge.SetErr(fakeforge.MGrant, repoApp, fmt.Errorf("registration: %w", &core.RateLimitError{Until: t0.Add(time.Minute)}))
+	for i := 0; i < 1023; i++ {
+		resp, err := r.broker.Work(bg, req)
+		if err != nil || len(resp.Offers) != 0 {
+			t.Fatalf("request %d: %d offers, err %v", i, len(resp.Offers), err)
+		}
+	}
+	if calls := r.forge.Calls(fakeforge.MGrant); calls != 1 || c.claims != 1 || r.broker.turn != 1 || len(c.owner) != 0 || len(r.broker.grants) != 0 {
+		t.Fatalf("calls %d, claims %d, turns %d, owners %d, reservations %d", calls, c.claims, r.broker.turn, len(c.owner), len(r.broker.grants))
+	}
+	r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
+	r.clk.Add(time.Minute)
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 1 || resp.Offers[0].Job.ID != job.ID {
+		t.Fatalf("at deadline: %d offers, err %v", len(resp.Offers), err)
+	}
+}
+
+func TestGrantCooldownKeepsOtherWorkEligible(t *testing.T) {
+	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoTools))
+	r.addJob(repoApp)
+	for range 4 {
+		r.addJob(repoTools)
+	}
+	r.tick()
+	r.forge.SetErr(fakeforge.MGrant, repoApp, &core.RateLimitError{Until: t0.Add(time.Minute)})
+	for i := 0; i < 4; i++ {
+		dev := fmt.Sprintf("node%d", i)
+		req := core.WorkRequest{Device: dev, Free: 1, Labels: WorkerLabels(dev, nil), Platforms: []core.Platform{linuxX64}}
+		if i > 0 {
+			req.OnlyRepoIdle = true
+			req.OnlyRepo = &core.CacheRepo{Forge: "github", Repo: repoTools}
+		}
+		resp, err := r.broker.Work(bg, req)
+		if err != nil || (i == 0 && len(resp.Offers) != 0) || (i > 0 && (len(resp.Offers) != 1 || resp.Offers[0].Job.Repo != repoTools || resp.Offers[0].Drain)) {
+			t.Fatalf("turn %d: %d offers, err %v", i, len(resp.Offers), err)
+		}
+	}
+	r.clk.Add(time.Minute)
+	req := core.WorkRequest{Device: "next", Free: 1, Labels: WorkerLabels("next", nil), Platforms: []core.Platform{linuxX64}, OnlyRepoIdle: true, OnlyRepo: &core.CacheRepo{Forge: "github", Repo: repoTools}}
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+		t.Fatal("idle device must drain again at expiry")
+	}
+}
+
+func TestGrantCooldownKeepsLongestDeadline(t *testing.T) {
+	for _, waits := range [][]time.Duration{{time.Minute, time.Second}, {time.Second, time.Minute}} {
+		t.Run(waits[0].String(), func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp))
+			r.addJob(repoApp)
+			r.addJob(repoApp)
+			r.tick()
+			req := core.WorkRequest{Device: "alpha", Free: 2, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+			// Both reservations predate either response.
+			b := r.broker
+			b.mu.Lock()
+			picks := b.pickLocked(req, nil, t0)
+			b.mu.Unlock()
+			if len(picks) != 2 {
+				t.Fatalf("got %d reservations", len(picks))
+			}
+			for i, wait := range waits {
+				r.forge.SetErr(fakeforge.MGrant, repoApp, &core.RateLimitError{Until: t0.Add(wait)})
+				if _, ok := b.realize(bg, req, picks[i], t0); ok {
+					t.Fatal("failed registration returned an offer")
+				}
+			}
+			r.forge.SetErr(fakeforge.MGrant, repoApp, nil)
+			r.clk.Add(time.Minute - time.Nanosecond)
+			if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+				t.Fatal("late reply shortened the wait")
+			}
+			r.clk.Add(time.Nanosecond)
+			if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 2 {
+				t.Fatal("did not resume at longer deadline")
+			}
+		})
+	}
+}
+
+func TestGrantErrorsWithoutLiveDeadline(t *testing.T) {
+	for _, failure := range []error{errBoom, (*core.RateLimitError)(nil), core.ErrRateLimited, &core.RateLimitError{}, &core.RateLimitError{Until: t0.Add(-time.Second)}} {
+		r := newRig(t, runnerRepo(repoApp))
+		r.addJob(repoApp)
+		r.tick()
+		req := core.WorkRequest{Device: "alpha", Free: 1, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+		r.forge.FailTimes(fakeforge.MGrant, repoApp, 1, failure)
+		if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+			t.Fatal("expected failed grant")
+		}
+		if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 1 {
+			t.Fatalf("retry held for %v", failure)
+		}
+	}
+}
+
+func TestGrantCooldownIsLocalToBrokerAndForge(t *testing.T) {
+	other := runnerRepo(repoApp)
+	other.Forge = "second"
+	r := newRig(t, runnerRepo(repoApp), other)
+	second := fakeforge.New(other.Forge, r.clk.Now)
+	r.broker.o.Forges[other.Forge] = second
+	j := r.addJob(repoApp)
+	j.Forge = other.Forge
+	j.CreatedAt = j.CreatedAt.Add(time.Second)
+	second.AddJob(j)
+	peer := r.newBroker(testConfig("peer", runnerRepo(repoApp)), "", nil)
+	if err := peer.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+	r.tick()
+	req := core.WorkRequest{Device: "alpha", Free: 1, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+	r.forge.FailTimes(fakeforge.MGrant, repoApp, 1, &core.RateLimitError{Until: t0.Add(time.Minute)})
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 0 {
+		t.Fatal("expected refusal on first forge")
+	}
+	if resp, err := r.broker.Work(bg, req); err != nil || len(resp.Offers) != 1 || resp.Offers[0].Job.Forge != other.Forge {
+		t.Fatal("same repository name on another forge was blocked")
+	}
+	if resp, err := peer.Work(bg, req); err != nil || len(resp.Offers) != 1 || resp.Offers[0].Job.Forge != "github" {
+		t.Fatal("cooldown leaked to a peer broker")
+	}
+}
