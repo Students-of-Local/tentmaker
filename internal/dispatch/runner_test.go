@@ -1254,3 +1254,46 @@ func TestRunningStatusMixedVersions(t *testing.T) {
 		t.Fatalf("legacy worker: %+v err %v", oldWorker, err)
 	}
 }
+
+// GitHub can mark the runner busy while the last queue snapshot still
+// lists its offer and RunningJobs has not yet identified the assignment.
+func TestBusyRunnerReservationOnStaleQueue(t *testing.T) {
+	for _, state := range []string{"identifying", "fresh queue", "different assignment", "ended", "settled"} {
+		t.Run(state, func(t *testing.T) {
+			r, _, offer, name := startedRunner(t)
+			next := r.addJob(repoApp)
+			b := r.broker
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			g := b.grants[name]
+			g.Busy, g.BusySince = true, r.clk.Now()
+			repo := b.repoLocked(g.Forge, g.Repo)
+			repo.queued, repo.lastPoll = []core.Job{offer, next}, g.BusySince
+			want := []int64{next.ID}
+			switch state {
+			case "fresh queue":
+				repo.lastPoll = g.BusySince.Add(time.Second)
+				want = []int64{offer.ID, next.ID}
+			case "different assignment":
+				g.Identified, g.TookJob, g.Settled = true, next.ID, true
+				want = []int64{offer.ID}
+			case "ended", "settled":
+				g.Ended, g.Settled = state == "ended", state == "settled"
+				want = []int64{offer.ID, next.ID}
+			}
+			req := core.WorkRequest{Device: "beta", Free: 2, Labels: WorkerLabels("beta", nil), Platforms: []core.Platform{linuxX64}}
+			picks := b.pickLocked(req, nil, repo.lastPoll)
+			if len(picks) != len(want) {
+				t.Fatalf("reserved %d jobs, want %v", len(picks), want)
+			}
+			for i, p := range picks {
+				if p.Job.ID != want[i] {
+					t.Fatalf("reservation %d = %d, want %d", i, p.Job.ID, want[i])
+				}
+			}
+			if state == "identifying" && (g.Identified || g.TookJob != 0) {
+				t.Fatal("reservation was treated as a confirmed assignment")
+			}
+		})
+	}
+}
