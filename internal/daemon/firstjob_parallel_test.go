@@ -36,6 +36,8 @@ func (f *slowReporter) FirstJob(ctx context.Context, repo string) (core.FirstJob
 	case <-time.After(delay):
 	}
 	switch repo {
+	case "org/r0":
+		return core.FirstJob{Queued: 1, OldestQueued: time.Now().Add(-FirstJobGrace + time.Second)}, nil
 	case "org/r1":
 		return core.FirstJob{}, errors.New("request failed")
 	case "org/r2":
@@ -64,7 +66,9 @@ func TestFirstJobWithinDeadline(t *testing.T) {
 		}
 		for i, r := range got {
 			want := OK
-			if i == 1 {
+			// The first snapshot was one second inside the grace period.
+			// A slower peer must not turn that warning into a failure.
+			if i == 0 || i == 1 {
 				want = Warn
 			}
 			if i == 2 {

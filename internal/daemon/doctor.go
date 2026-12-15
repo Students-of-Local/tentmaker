@@ -348,9 +348,10 @@ func checkFirstJob(ctx context.Context, in DoctorInput) []Finding {
 	// All repositories share one check deadline. Overlap a bounded number
 	// of independent reads, then report every result in configuration order.
 	type result struct {
-		repo config.Repo
-		job  core.FirstJob
-		err  error
+		observed time.Time
+		repo     config.Repo
+		job      core.FirstJob
+		err      error
 	}
 	var results []result
 	for _, r := range in.Config.Repos {
@@ -364,12 +365,16 @@ func checkFirstJob(ctx context.Context, in DoctorInput) []Finding {
 	}
 	close(pending)
 	var wg sync.WaitGroup
+	var clockMu sync.Mutex // the injected clock can be stateful
 	for range min(4, len(results)) {
 		wg.Go(func() {
 			for item := range pending {
 				if item.err = ctx.Err(); item.err == nil {
 					item.job, item.err = fr.FirstJob(ctx, item.repo.Name)
 				}
+				clockMu.Lock()
+				item.observed = now()
+				clockMu.Unlock()
 			}
 		})
 	}
@@ -378,7 +383,7 @@ func checkFirstJob(ctx context.Context, in DoctorInput) []Finding {
 	var out []Finding
 	for _, item := range results {
 		r, fj, err := item.repo, item.job, item.err
-		if rf, ok := rateLimitFinding("first-job", Warn, r.Name, err, now()); ok {
+		if rf, ok := rateLimitFinding("first-job", Warn, r.Name, err, item.observed); ok {
 			out = append(out, rf)
 			continue
 		}
@@ -392,7 +397,7 @@ func checkFirstJob(ctx context.Context, in DoctorInput) []Finding {
 			out = append(out, Finding{Check: "first-job", Status: OK, What: fmt.Sprintf("%s: Tentmaker runner %s is online", r.Name, strings.Join(fj.Online, ", "))})
 		case fj.RanOn != "":
 			out = append(out, Finding{Check: "first-job", Status: OK, What: fmt.Sprintf("%s: job '%s' ran on Tentmaker runner %s (%s)", r.Name, fj.RanJob, fj.RanOn, fj.RanAt.UTC().Format(time.RFC3339))})
-		case fj.Queued > 0 && now().Sub(fj.OldestQueued) > FirstJobGrace:
+		case fj.Queued > 0 && item.observed.Sub(fj.OldestQueued) > FirstJobGrace:
 			out = append(out, Finding{Check: "first-job", Status: Fail,
 				What: fmt.Sprintf("%s: %d job(s) for the Tentmaker pool have waited since %s and no Tentmaker runner came online", r.Name, fj.Queued, fj.OldestQueued.UTC().Format(time.RFC3339)),
 				Fix:  "make sure the service runs and is not paused (tentmaker status), that this device has room for a job (tentmaker budget), and that the token is a repo admin (runners need Administration: write); then read the broker's error with tentmaker logs"})
