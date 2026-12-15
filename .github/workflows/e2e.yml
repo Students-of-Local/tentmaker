@@ -1,5 +1,5 @@
 # End to end on real hosts: GitHub's throwaway runners stand in for a
-# user's machine. Each job builds the release archives, serves them as a fake
+# user's machine. Each job builds its host archive, serves it as a fake
 # release on 127.0.0.1, installs with the real installer, runs setup as root
 # (or Administrator), checks the service and every read command, runs one
 # real check job through the daemon (Linux and Windows), then uninstalls with
@@ -60,9 +60,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Keep native fixtures separate from the six-target release cache.
+          cache-dependency-path: |
+            go.sum
+            scripts/build.sh
 
-      - name: build the release archives
-        run: scripts/build.sh "$TM_VERSION"
+      - name: build the host release archive
+        run: scripts/build.sh --host-only "$TM_VERSION"
 
       - name: serve dist/ as a fake release
         run: |
@@ -429,8 +433,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Keep native fixtures separate from the six-target release cache.
+          cache-dependency-path: |
+            go.sum
+            scripts/build.sh
 
-      - name: build the release archives
+      - name: build the host release archive
         shell: bash
         run: |
           # Git Bash has no zip; MSYS2 on the image has pacman. Its tools go last on PATH.
@@ -438,7 +446,7 @@ jobs:
             timeout 300 /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed zip >/dev/null
             export PATH="$PATH:/c/msys64/usr/bin"
           fi
-          scripts/build.sh "$TM_VERSION"
+          scripts/build.sh --host-only "$TM_VERSION"
 
       # The runner ends a step's processes with the step, so the release
       # server and the install share one. The install is the quick start an
