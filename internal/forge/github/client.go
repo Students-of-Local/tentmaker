@@ -103,7 +103,7 @@ type Client struct {
 	backoff  func(try int) time.Duration                      // a seam for tests
 	mu       sync.Mutex
 	token    string
-	etags    map[string]etagEntry
+	etags    map[string]*etagEntry
 	runJobs  map[int64]runJobsEntry
 	jobReads chan struct{} // shared across repositories, queue scans and runner identification
 
@@ -124,8 +124,11 @@ type defBranchEntry struct {
 }
 
 type etagEntry struct {
-	etag string
-	body []byte
+	etag     string
+	body     []byte
+	pageOnce sync.Once
+	page     *actionPage
+	pageErr  error
 }
 
 type runJobsEntry struct {
@@ -153,7 +156,7 @@ func New(o Options) *Client {
 		http:      httpsafe.Guard(o.HTTP),
 		now:       o.Now,
 		log:       o.Log,
-		etags:     map[string]etagEntry{},
+		etags:     map[string]*etagEntry{},
 		runJobs:   map[int64]runJobsEntry{},
 		jobReads:  make(chan struct{}, 8),
 		defBranch: map[string]defBranchEntry{},
@@ -233,7 +236,7 @@ type response struct {
 	status int
 	header http.Header
 	body   []byte
-	cached bool // served from the ETag cache after a 304
+	entry  *etagEntry // exact representation confirmed by this response
 }
 
 type request struct {
@@ -561,14 +564,14 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	var cached etagEntry
+	var cached *etagEntry
 	c.mu.Lock()
 	started := c.rateSeq
 	if r.conditional {
 		cached = c.etags[r.path]
 	}
 	c.mu.Unlock()
-	if cached.etag != "" {
+	if cached != nil {
 		req.Header.Set("If-None-Match", cached.etag)
 	}
 	hc := c.http
@@ -608,14 +611,15 @@ func (c *Client) once(ctx context.Context, r request, payload []byte) (response,
 	}
 	out := response{status: res.StatusCode, header: res.Header, body: data}
 	switch {
-	case res.StatusCode == http.StatusNotModified && cached.etag != "":
-		out.status, out.body, out.cached = http.StatusOK, cached.body, true
+	case res.StatusCode == http.StatusNotModified && cached != nil:
+		out.status, out.body, out.entry = http.StatusOK, cached.body, cached
 		return out, 0, nil
 	case res.StatusCode < 400:
 		if r.conditional && res.StatusCode == http.StatusOK {
 			if et := res.Header.Get("ETag"); et != "" {
+				out.entry = &etagEntry{etag: et, body: data}
 				c.mu.Lock()
-				c.etags[r.path] = etagEntry{etag: et, body: data}
+				c.etags[r.path] = out.entry
 				c.mu.Unlock()
 			}
 		}
@@ -691,10 +695,10 @@ func (c *Client) send(ctx context.Context, method, path string, body any, ok ...
 }
 
 // pages GETs path (which must not carry page or per_page) one page at a
-// time, calling each with the page body; each returns how many items the
+// time, calling each with the response; each returns how many items the
 // page had. It stops at a short page and fails when maxPages pages are all
 // full, so a truncated list is never mistaken for a complete one.
-func (c *Client) pages(ctx context.Context, path string, conditional bool, each func(body []byte) (int, error)) error {
+func (c *Client) pages(ctx context.Context, path string, conditional bool, each func(response) (int, error)) error {
 	sep := "?"
 	if strings.Contains(path, "?") {
 		sep = "&"
@@ -708,7 +712,7 @@ func (c *Client) pages(ctx context.Context, path string, conditional bool, each 
 		if res.status != http.StatusOK {
 			return &APIError{Method: http.MethodGet, Path: cleanPath(path), Status: res.status}
 		}
-		n, err := each(res.body)
+		n, err := each(res)
 		if err != nil {
 			return fmt.Errorf("github: GET %s: bad JSON: %v", cleanPath(path), err)
 		}
