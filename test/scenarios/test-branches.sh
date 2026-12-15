@@ -55,12 +55,21 @@ test "$(git --git-dir="$work/origin" for-each-ref refs/heads | wc -l)" -eq 2
 delete_branches
 test -z "$(git --git-dir="$work/origin" for-each-ref refs/heads)"
 
-# A server without atomic pushes keeps the original registration path.
+# A server without atomic pushes still seeds and cleans only new refs.
 git --git-dir="$work/origin" config receive.advertiseAtomic false
 : > "$work/args"
 tm_repo_add_fresh "$first" "$later"
 test "$(grep -cx -- --branch "$work/args")" = 2
-test ! -s "$W/branches"
+test "$(head_of "$first")" = "$BASE"
+test "$(head_of "$later")" = "$BASE"
+git_push "$job:refs/heads/$first"
+if (tm_repo_add_fresh "$first" "$(branch third)") >"$work/partial" 2>&1; then
+	echo "accepted a conflicting branch without atomic push" >&2
+	exit 1
+fi
+test "$(head_of "$first")" = "$job"
+test "$(git --git-dir="$work/origin" for-each-ref refs/heads | wc -l)" -eq 2
+delete_branches
 test -z "$(git --git-dir="$work/origin" for-each-ref refs/heads)"
 git --git-dir="$work/origin" config receive.advertiseAtomic true
 

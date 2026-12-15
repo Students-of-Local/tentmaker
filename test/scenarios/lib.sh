@@ -248,7 +248,8 @@ tm_connect() {
 # Seed only fresh scenario branches. Until their first job, an unchanged
 # branch can return a conditional 304 instead of a billed 404 every poll.
 tm_repo_add_fresh() {
-	local b tracked refs=() leases=()
+	local b tracked flag ref detail rc=0
+	local refs=() leases=() created=() undo=() guards=()
 	tracked=$(git ls-tree --name-only "$BASE" -- "$WF_PATH") || die "cannot inspect the base workflow"
 	if [ "$#" -gt 1 ] && [ -z "$tracked" ]; then
 		for b in "$@"; do
@@ -256,13 +257,24 @@ tm_repo_add_fresh() {
 			refs+=("$BASE:refs/heads/$b")
 			leases+=("--force-with-lease=refs/heads/$b:")
 		done
-		if LC_ALL=C push_origin --atomic "${leases[@]}" origin "${refs[@]}" 2>"$W/seed-error"; then
-			printf '%s\n' "$@" >>"$W/branches"
-		elif grep -Fxq 'fatal: the receiving end does not support --atomic push' "$W/seed-error"; then
-			log "atomic push unavailable, registering branches without seeds"
-		else
+		# Some remotes only support per-ref leases. On partial failure,
+		# roll back just the refs created here that still point at BASE.
+		push_origin --porcelain --no-quiet "${leases[@]}" origin "${refs[@]}" >"$W/seed-result" || rc=$?
+		while IFS=$'\t' read -r flag ref detail; do
+			[ "$flag" = '*' ] || continue
+			b=${ref#*:refs/heads/}
+			[[ $b == "$BR_PREFIX/"* ]] || die "unexpected seed ref"
+			created+=("$b")
+			undo+=(":refs/heads/$b")
+			guards+=("--force-with-lease=refs/heads/$b:$BASE")
+		done <"$W/seed-result"
+		if [ "$rc" != 0 ] || [ "${#created[@]}" != "$#" ]; then
+			if [ "${#undo[@]}" -gt 0 ]; then
+				push_origin "${guards[@]}" origin "${undo[@]}" || log "could not roll back all seeds"
+			fi
 			die "cannot seed scenario branches"
 		fi
+		printf '%s\n' "${created[@]}" >>"$W/branches"
 	fi
 	tm_repo_add "$@"
 }
