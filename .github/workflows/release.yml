@@ -187,9 +187,11 @@ jobs:
           cd dist
           [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --strict -c -
+          shopt -s dotglob
           set -- *
           test "$#" -eq 7
-          sha256sum tentmaker_{darwin,linux}_{amd64,arm64}.tar.gz tentmaker_windows_{amd64,arm64}.zip | cmp - SHA256SUMS
+          sums=$(sha256sum tentmaker_{darwin,linux}_{amd64,arm64}.tar.gz tentmaker_windows_{amd64,arm64}.zip)
+          printf '%s\n' "$sums" | cmp - SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
