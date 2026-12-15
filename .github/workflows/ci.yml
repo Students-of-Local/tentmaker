@@ -131,6 +131,7 @@ jobs:
           persist-credentials: false
       - run: shellcheck --version && shellcheck scripts/*.sh
       - run: sh scripts/test-build.sh
+      - run: bash test/scenarios/test-branches.sh
 
   install-sh:
     name: install.sh (${{ matrix.os }})

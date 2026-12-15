@@ -245,6 +245,23 @@ tm_connect() {
 	jqr -e '.ok == true' "$W/connect.json" >/dev/null || die "connect is not ok"
 }
 
+# Seed only fresh scenario branches. Until their first job, an unchanged
+# branch can return a conditional 304 instead of a billed 404 every poll.
+tm_repo_add_fresh() {
+	local b tracked refs=() leases=()
+	tracked=$(git ls-tree --name-only "$BASE" -- "$WF_PATH") || die "cannot inspect the base workflow"
+	if [ "$#" -gt 1 ] && [ -z "$tracked" ]; then
+		for b in "$@"; do
+			[[ $b == "$BR_PREFIX/"* ]] || die "branch outside scenario prefix"
+			refs+=("$BASE:refs/heads/$b")
+			leases+=("--force-with-lease=refs/heads/$b:")
+		done
+		push_origin --atomic "${leases[@]}" origin "${refs[@]}" || die "cannot seed scenario branches"
+		printf '%s\n' "$@" >>"$W/branches"
+	fi
+	tm_repo_add "$@"
+}
+
 # tm_repo_add BRANCH...: checks mode for $REPO, the scenario workflow, the branches.
 tm_repo_add() {
 	local args=() b
@@ -335,15 +352,19 @@ mk_commit() {
 	git commit-tree "$tree" -p "$parent" -m "tentmaker scenario $SCN ($OS): $mark"
 }
 
-# git_push REFSPEC...: push with the workflow token from the environment.
+push_origin() {
+	timeout 120 git -c credential.helper= \
+		-c 'credential.helper=!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+		push --quiet "$@"
+}
+
+# Record branches before pushing so a partial push can be cleaned up.
 git_push() {
 	local r
 	for r in "$@"; do
 		case $r in *:refs/heads/*) printf '%s\n' "${r#*:refs/heads/}" >>"$W/branches" ;; esac
 	done
-	timeout 120 git -c credential.helper= \
-		-c 'credential.helper=!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
-		push --force --quiet origin "$@"
+	push_origin --force origin "$@"
 }
 
 branch() { printf '%s/%s' "$BR_PREFIX" "$1"; }
@@ -353,9 +374,7 @@ delete_branches() {
 	local refs=() b
 	while read -r b; do refs+=(":refs/heads/$b"); done < <(sort -u "$W/branches")
 	log "deleting ${#refs[@]} throwaway branches"
-	timeout 120 git -c credential.helper= \
-		-c 'credential.helper=!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
-		push --quiet origin "${refs[@]}" || log "branch cleanup failed; the workflow's cleanup job retries"
+	push_origin origin "${refs[@]}" || log "branch cleanup failed; the workflow's cleanup job retries"
 	: >"$W/branches"
 }
 

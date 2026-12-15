@@ -29,7 +29,7 @@ for i in $(seq 1 $N); do
 	brs+=("$(branch "b$i")")
 	refs+=("$c:refs/heads/$(branch "b$i")")
 done
-tm_repo_add "${brs[@]}"
+tm_repo_add_fresh "${brs[@]}"
 sleep 10
 
 # Every 2 s: how many jobs run.
