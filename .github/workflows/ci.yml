@@ -41,14 +41,20 @@ jobs:
         run: |
           echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
           echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      # PR caches stay on the merge ref. Restore the base cache without
+      # uploading another copy. Main and the dogfood workflow still save.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        if: github.event_name != 'pull_request'
+        with: &test-cache
           path: |
             ${{ steps.go-env.outputs.gocache }}
             ${{ steps.go-env.outputs.gomodcache }}
           key: ci-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
             ci-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request'
+        with: *test-cache
       - name: gofmt
         shell: bash
         run: |
@@ -86,13 +92,17 @@ jobs:
           echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
           echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        if: github.event_name != 'pull_request'
+        with: &cross-cache
           path: |
             ${{ steps.go-env.outputs.gocache }}
             ${{ steps.go-env.outputs.gomodcache }}
           key: ci-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
           restore-keys: |
             ci-cross-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'pull_request'
+        with: *cross-cache
       - name: build every target
         env:
           CGO_ENABLED: "0"
