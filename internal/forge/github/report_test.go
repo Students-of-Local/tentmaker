@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // JobReport reads the job's conclusion and first failed step, then follows
@@ -19,7 +20,8 @@ func TestJobReport(t *testing.T) {
 		w.Write([]byte(body))
 	}))
 	defer blob.Close()
-	h.f.json("GET", "/repos/acme/app/actions/jobs/7", 200, map[string]any{"id": 7, "status": "completed", "conclusion": "failure",
+	h.f.json("GET", "/repos/acme/app/actions/jobs/7", 200, map[string]any{"id": 7, "status": "completed",
+		"name": "verify", "created_at": "2026-12-15T00:17:30Z", "html_url": "https://github.com/acme/app/actions/runs/9/job/7", "conclusion": "failure",
 		"steps": []map[string]any{{"name": "Set up job", "conclusion": "success"}, {"name": "Run go test ./...", "conclusion": "failure"},
 			{"name": "Post", "conclusion": "skipped"}}})
 	h.f.on("GET", "/repos/acme/app/actions/jobs/7/logs", func(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +30,9 @@ func TestJobReport(t *testing.T) {
 	rep, err := h.c.JobReport(context.Background(), "acme/app", 7, 200)
 	if err != nil || rep.LogErr != nil {
 		t.Fatalf("report: %v %v", err, rep.LogErr)
+	}
+	if rep.Name != "verify" || rep.HTMLURL != "https://github.com/acme/app/actions/runs/9/job/7" || rep.CreatedAt.Format(time.RFC3339) != "2026-12-15T00:17:30Z" {
+		t.Fatalf("missing job identity: %+v", rep)
 	}
 	if rep.Conclusion != "failure" || rep.FailedStep != "Run go test ./..." {
 		t.Fatalf("report = %+v", rep)
@@ -52,4 +57,8 @@ func TestJobReport(t *testing.T) {
 		t.Fatalf("running job: %+v %v", rep, err)
 	}
 	h.noLeak(t, err, rep.LogErr)
+	h.f.json("GET", "/repos/acme/app/actions/jobs/7", 200, map[string]any{"id": 8, "status": "completed", "conclusion": "success"})
+	if _, err := h.c.JobReport(context.Background(), "acme/app", 7, 200); err == nil {
+		t.Fatal("accepted mismatched job ID")
+	}
 }

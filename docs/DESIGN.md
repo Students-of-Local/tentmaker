@@ -1627,7 +1627,8 @@ type JobInspector interface {                 // an Executor that can show a job
     JobUsage(ctx context.Context, name string) (Usage, error)
 }
 type Rerunner interface { RerunFailed(ctx context.Context, repo string, runID int64) error }
-type JobReport struct { Conclusion, FailedStep string; Log []byte; LogErr error }
+type JobReport struct { Name, HTMLURL, HeadSHA, Workflow string; CreatedAt, StartedAt time.Time;
+    Conclusion, FailedStep string; Log []byte; LogErr error }
 type JobReporter interface {                  // a Forge that reports a finished job (GitHub)
     JobReport(ctx context.Context, repo string, jobID, maxLog int64) (JobReport, error)
 }
@@ -1659,7 +1660,7 @@ func (w *Worker) JobLog(ctx context.Context, name string, max int64) (core.JobLo
 func (b *Broker) Queued(repo, sha string, runID int64) []string
 
 // runs
-type Record struct { ID, Kind, Forge, Repo, Workflow, Job string; JobID, RunID int64; RunURL, Ref,
+type Record struct { ID, Kind, Forge, Repo, Workflow, Job string; JobID, RunID int64; Confirmed bool; RunURL, Ref,
     SHA, Device, Executor, Platform string; Slot int; QueuedAt, StartedAt, EndedAt time.Time;
     Conclusion, FailedStep, Note string; PeakMemoryBytes int64; CPUSeconds float64;
     CacheBytes int64; HasLog bool; LogSource string;   // LogSource: "forge" or "runner-diag"
@@ -1667,7 +1668,7 @@ type Record struct { ID, Kind, Forge, Repo, Workflow, Job string; JobID, RunID i
     RepoCache, ContainerStore string }               // from core.Usage: "hit", "miss" or ""
 func (r Record) AwaitingForge(now time.Time) bool  // a runner job ended in the last ForgeGrace with no forge result yet
 type ForgeReport struct { ID, Device, Forge, Repo, Job string; JobID, RunID int64; RunURL string;
-    EndedAt time.Time; Conclusion, FailedStep string; Log []byte }
+    SHA, Workflow string; QueuedAt, StartedAt, EndedAt time.Time; Conclusion, FailedStep string; Log []byte }
 type Query struct { Repo, SHA, ID string; RunID int64; Failed bool; Since time.Time; Limit int }
 // Answer gains HistoryFrom (json history_from): the latest time from which a device that
 // answered keeps every record (its oldest kept record, once the store holds history_max);
@@ -1715,6 +1716,12 @@ func New(o Options) *Notifier                 // Run, JobEnded, Test, Counts, En
   log to a `runner-diag` one. If the forge can't be read, the record keeps the diag conclusion
   and tail and says `runner-diag`. A check job's conclusion comes from its check result. A job
   Tentmaker stopped (budget, guards, shutdown) is `cancelled` with the reason in `Note`.
+- If GitHub assigned another job, both local history and the merged pool view take the completed
+  job's ID, run, name, link, commit, workflow and queue time together. Missing fields and the
+  original ref are cleared. The worker's start, end, usage and tests still describe the same
+  runner. The existing GitHub job read supplies the name, link and creation time in
+  `core.JobReport`. A confirmed worker identity survives a missing log. Records without a broker
+  result still describe the offer. Preexisting history is not rewritten.
 - The store is `<state>/runs`: `index.json` with the last `history_max` records (default 2000)
   and one log file per job, the last 512 KiB, redacted before it is written. Every file goes
   through `config.WriteAtomic`, mode 0600 root. The oldest records and their logs go first.
