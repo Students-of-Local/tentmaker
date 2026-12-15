@@ -160,8 +160,9 @@ type grantRec struct {
 	TookRun    int64         `json:"took_run,omitempty"`
 	Identified bool          `json:"identified,omitempty"`
 	Fork       bool          `json:"fork,omitempty"`
-	// TookEvent and TookBranch are the taken job's run event and head
-	// branch, sent to the worker as WorkResponse.Confirm.
+	// The broker sends the taken job's display name, event and branch
+	// to the worker in WorkResponse.Confirm.
+	TookName   string `json:"took_name,omitempty"`
 	TookEvent  string `json:"took_event,omitempty"`
 	TookBranch string `json:"took_branch,omitempty"`
 	// Settled means nothing more needs checking at the forge: the runner was
@@ -430,7 +431,7 @@ func (b *Broker) Work(ctx context.Context, req core.WorkRequest) (core.WorkRespo
 	for _, rec := range b.grants {
 		if rec.Device == req.Device && rec.Kind == core.KindRunner && rec.Identified && running[rec.Name] {
 			resp.Confirm = append(resp.Confirm, core.RunnerJob{Runner: rec.Name, Event: rec.TookEvent, HeadBranch: rec.TookBranch,
-				Trusted: rec.vouched()})
+				JobID: rec.TookJob, JobName: rec.TookName, Trusted: rec.vouched()})
 		}
 	}
 	sort.Slice(resp.Confirm, func(i, k int) bool { return resp.Confirm[i].Runner < resp.Confirm[k].Runner })
@@ -1762,6 +1763,7 @@ func (b *Broker) tookLocked(rec *grantRec, snapshot grantRec, j core.Job) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	rec.TookJob, rec.TookRun, rec.Identified, rec.Fork = j.ID, j.RunID, true, j.FromFork
+	rec.TookName = displayJobName(j.Name)
 	rec.TookEvent, rec.TookBranch = j.Event, j.HeadBranch
 	rec.Settled = takenRefusal(*rec, j) == ""
 	// A worker can report completion while watch reads the forge. Finish

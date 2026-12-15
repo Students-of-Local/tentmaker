@@ -708,6 +708,9 @@ type WorkResponse struct {
 
 // RunnerJob is the job a runner took, as the forge reports it.
 type RunnerJob struct {
+	// Optional display metadata. Older brokers omit both fields.
+	JobID      int64  `json:"job_id,omitempty"`
+	JobName    string `json:"job_name,omitempty"`
 	Runner     string `json:"runner"`
 	Event      string `json:"event"`
 	HeadBranch string `json:"head_branch"`
