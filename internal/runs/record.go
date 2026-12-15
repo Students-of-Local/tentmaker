@@ -45,6 +45,8 @@ type Record struct {
 	// Slot is which of the device's slots the job took, 1 for the first.
 	Slot int `json:"slot,omitempty"`
 
+	// Confirmed records keep their assignment even if the forge log was unavailable.
+	Confirmed bool      `json:"confirmed,omitempty"`
 	QueuedAt  time.Time `json:"queued_at,omitzero"`
 	StartedAt time.Time `json:"started_at,omitzero"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
@@ -110,29 +112,52 @@ type ForgeReport struct {
 	Log                          []byte // raw; nil when it could not be read
 }
 
-// applyAssignment discards all offer-specific fields together, including a
-// queue timestamp that would otherwise charge this runner for another job.
-func (r *Record) applyAssignment(f Record) {
-	if r.Kind != "runner" || f.Kind != "runner" || r.JobID <= 0 || f.JobID <= 0 || r.JobID == f.JobID ||
-		r.LogSource == LogForge || r.Repo == "" {
-		return
+// Keep the worker's timing and usage, but never mix one job's queue or
+// commit with another job's result. A missing log does not undo confirmation.
+func (r *Record) applyAssignment(f *Record) bool {
+	if r.ID != f.ID || r.Device != f.Device || r.Forge != f.Forge || !strings.EqualFold(r.Repo, f.Repo) {
+		return false
+	}
+	if r.JobID <= 0 || f.JobID <= 0 {
+		return true
+	}
+	if r.JobID == f.JobID {
+		if r.RunID > 0 && f.RunID > 0 && r.RunID != f.RunID {
+			return false
+		}
+		r.Confirmed = true
+		return true
+	}
+	if r.Confirmed || r.LogSource == LogForge || r.Kind != "runner" || f.Kind != "runner" || r.Repo == "" || f.RunID <= 0 || r.RunID <= 0 {
+		return false
+	}
+	origin, err := url.Parse(r.RunURL)
+	f.checkDisplay()
+	if u, e := url.Parse(f.RunURL); err != nil || e != nil || origin.Scheme != u.Scheme || !strings.EqualFold(origin.Host, u.Host) {
+		f.RunURL = ""
 	}
 	r.JobID, r.RunID, r.Job, r.RunURL = f.JobID, f.RunID, f.Job, f.RunURL
 	r.Ref, r.SHA, r.Workflow, r.QueuedAt = "", f.SHA, f.Workflow, f.QueuedAt
-	r.checkDisplay()
+	r.Confirmed = true
+	return true
 }
 
-// A broker copy may come from an older peer over the mesh.
+func displayText(s string) string {
+	if len(s) > 512 || !utf8.ValidString(s) || strings.TrimSpace(s) == "" || strings.IndexFunc(s, func(c rune) bool { return !unicode.IsPrint(c) }) >= 0 {
+		return ""
+	}
+	return s
+}
+
 func (r *Record) checkDisplay() {
-	if len(r.Job) > 512 || !utf8.ValidString(r.Job) || strings.TrimSpace(r.Job) == "" ||
-		strings.IndexFunc(r.Job, func(c rune) bool { return !unicode.IsPrint(c) }) >= 0 {
-		r.Job = ""
+	r.Job, r.Workflow = displayText(r.Job), displayText(r.Workflow)
+	if len(r.SHA) > 64 || strings.Trim(r.SHA, "0123456789abcdefABCDEF") != "" {
+		r.SHA = ""
 	}
 	if r.RunURL != "" {
 		u, err := url.Parse(r.RunURL)
 		path := "/" + r.Repo + "/actions/runs/" + strconv.FormatInt(r.RunID, 10)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
-			u.User != nil || u.RawQuery != "" || u.Fragment != "" || r.RunID <= 0 ||
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || r.RunID <= 0 ||
 			(!strings.EqualFold(u.Path, path) && !strings.EqualFold(u.Path, path+"/job/"+strconv.FormatInt(r.JobID, 10))) {
 			r.RunURL = ""
 		}
@@ -142,13 +167,11 @@ func (r *Record) checkDisplay() {
 // ApplyForge puts the forge's conclusion and failed step on r. A job
 // Tentmaker ended keeps its note.
 func (r *Record) ApplyForge(rep ForgeReport) {
-	if r.JobID > 0 && rep.JobID > 0 && r.JobID != rep.JobID {
-		if r.LogSource == LogForge || r.ID != rep.ID || r.Device != rep.Device || r.Forge != rep.Forge || !strings.EqualFold(r.Repo, rep.Repo) {
-			return
-		}
-		r.applyAssignment(rep.identity())
+	f := rep.Record()
+	if !r.applyAssignment(&f) {
+		return
 	}
-	if c := ForgeConclusion(rep.Conclusion); c != Unknown || r.Conclusion == "" {
+	if c := f.Conclusion; c != Unknown || r.Conclusion == "" {
 		r.Conclusion = c
 	}
 	if rep.FailedStep != "" || r.Conclusion == Success {
@@ -158,27 +181,23 @@ func (r *Record) ApplyForge(rep ForgeReport) {
 		r.LogSource = LogForge
 	}
 	if r.SHA == "" {
-		r.SHA = rep.SHA
+		r.SHA = f.SHA
 	}
 	if r.Workflow == "" {
-		r.Workflow = rep.Workflow
+		r.Workflow = f.Workflow
 	}
 	if r.StartedAt.IsZero() {
 		r.StartedAt = rep.StartedAt
 	}
 }
 
-func (rep ForgeReport) identity() Record {
-	return Record{ID: rep.ID, Kind: "runner", Forge: rep.Forge, Repo: rep.Repo, Job: rep.Job, JobID: rep.JobID,
-		RunID: rep.RunID, RunURL: rep.RunURL, Device: rep.Device, EndedAt: rep.EndedAt,
-		SHA: rep.SHA, Workflow: rep.Workflow, StartedAt: rep.StartedAt, QueuedAt: rep.QueuedAt}
-}
-
 // Record is the record a broker keeps for a peer's job it has a forge
 // result for; the pool merges it into the peer's own record. It is marked
 // LogForge even when the log could not be read (HasLog then stays false).
 func (rep ForgeReport) Record() Record {
-	r := rep.identity()
+	r := Record{ID: rep.ID, Kind: "runner", Forge: rep.Forge, Repo: rep.Repo, Job: rep.Job, JobID: rep.JobID,
+		RunID: rep.RunID, RunURL: rep.RunURL, Device: rep.Device, EndedAt: rep.EndedAt,
+		SHA: rep.SHA, Workflow: rep.Workflow, StartedAt: rep.StartedAt, QueuedAt: rep.QueuedAt}
 	r.checkDisplay()
 	r.Conclusion, r.FailedStep, r.LogSource = ForgeConclusion(rep.Conclusion), rep.FailedStep, LogForge
 	return r
@@ -301,7 +320,9 @@ func Apply(recs []Record, q Query) []Record {
 // withForge is dev's record with the conclusion a broker read from the
 // forge.
 func withForge(dev, forge Record) Record {
-	dev.applyAssignment(forge)
+	if !dev.applyAssignment(&forge) {
+		return dev
+	}
 	dev.Conclusion, dev.FailedStep = forge.Conclusion, forge.FailedStep
 	if dev.SHA == "" {
 		dev.SHA = forge.SHA
@@ -353,6 +374,10 @@ func Merge(lists ...[]Record) []Record {
 			k := key{r.Device, r.ID, strings.ToLower(r.Repo), r.Forge}
 			if i, ok := seen[k]; ok {
 				switch {
+				case out[i].Confirmed && (out[i].JobID != r.JobID || out[i].RunID != r.RunID):
+					continue
+				case r.Confirmed && (out[i].JobID != r.JobID || out[i].RunID != r.RunID):
+					out[i] = r
 				case !out[i].Ended() && r.Ended():
 					out[i] = r
 				case r.Ended() && r.LogSource == LogForge && out[i].LogSource != LogForge:

@@ -1652,7 +1652,7 @@ func (w *Worker) JobLog(ctx context.Context, name string, max int64) (core.JobLo
 func (b *Broker) Queued(repo, sha string, runID int64) []string
 
 // runs
-type Record struct { ID, Kind, Forge, Repo, Workflow, Job string; JobID, RunID int64; RunURL, Ref,
+type Record struct { ID, Kind, Forge, Repo, Workflow, Job string; JobID, RunID int64; Confirmed bool; RunURL, Ref,
     SHA, Device, Executor, Platform string; Slot int; QueuedAt, StartedAt, EndedAt time.Time;
     Conclusion, FailedStep, Note string; PeakMemoryBytes int64; CPUSeconds float64;
     CacheBytes int64; HasLog bool; LogSource string;   // LogSource: "forge" or "runner-diag"
@@ -1712,7 +1712,7 @@ func New(o Options) *Notifier                 // Run, JobEnded, Test, Counts, En
   job's ID, run, name, link, commit, workflow and queue time together. Missing fields and the
   original ref are cleared. The worker's start, end, usage and tests still describe the same
   runner. The existing GitHub job read supplies the name, link and creation time in
-  `core.JobReport`. A missing log does not prevent this correction. Records without a broker
+  `core.JobReport`. A confirmed worker identity survives a missing log. Records without a broker
   result still describe the offer. Preexisting history is not rewritten.
 - The store is `<state>/runs`: `index.json` with the last `history_max` records (default 2000)
   and one log file per job, the last 512 KiB, redacted before it is written. Every file goes
