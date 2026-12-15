@@ -114,7 +114,7 @@ type ForgeReport struct {
 
 // Keep the worker's timing and usage, but never mix one job's queue or
 // commit with another job's result. A missing log does not undo confirmation.
-func (r *Record) applyAssignment(f *Record) bool {
+func (r *Record) applyAssignment(f *Record, local bool) bool {
 	// Legacy results without job IDs can omit the forge.
 	legacy := r.JobID == 0 && f.JobID == 0 && f.Forge == ""
 	if r.ID != f.ID || r.Device != f.Device || (!legacy && r.Forge != f.Forge) || !strings.EqualFold(r.Repo, f.Repo) {
@@ -130,13 +130,20 @@ func (r *Record) applyAssignment(f *Record) bool {
 		r.Confirmed = true
 		return true
 	}
-	if r.Confirmed || r.LogSource == LogForge || r.Kind != "runner" || f.Kind != "runner" || r.Repo == "" || f.RunID <= 0 || r.RunID <= 0 {
+	if r.Confirmed || r.LogSource == LogForge || r.Kind != "runner" || f.Kind != "runner" || r.Repo == "" {
 		return false
 	}
-	origin, err := url.Parse(r.RunURL)
+	if f.RunID <= 0 || r.RunID <= 0 {
+		// The result still belongs to this runner, but cannot identify a run.
+		return true
+	}
 	f.checkDisplay()
-	if u, e := url.Parse(f.RunURL); err != nil || e != nil || origin.Scheme != u.Scheme || !strings.EqualFold(origin.Host, u.Host) {
-		f.RunURL = ""
+	// Only a direct forge read can supply a link without a known origin.
+	if !local || r.RunURL != "" {
+		origin, err := url.Parse(r.RunURL)
+		if u, e := url.Parse(f.RunURL); err != nil || e != nil || origin.Scheme != u.Scheme || !strings.EqualFold(origin.Host, u.Host) {
+			f.RunURL = ""
+		}
 	}
 	r.JobID, r.RunID, r.Job, r.RunURL = f.JobID, f.RunID, f.Job, f.RunURL
 	r.Ref, r.SHA, r.Workflow, r.QueuedAt = "", f.SHA, f.Workflow, f.QueuedAt
@@ -170,7 +177,7 @@ func (r *Record) checkDisplay() {
 // Tentmaker ended keeps its note.
 func (r *Record) ApplyForge(rep ForgeReport) {
 	f := rep.Record()
-	if !r.applyAssignment(&f) {
+	if !r.applyAssignment(&f, true) {
 		return
 	}
 	if c := f.Conclusion; c != Unknown || r.Conclusion == "" {
@@ -322,7 +329,7 @@ func Apply(recs []Record, q Query) []Record {
 // withForge is dev's record with the conclusion a broker read from the
 // forge.
 func withForge(dev, forge Record) Record {
-	if !dev.applyAssignment(&forge) {
+	if !dev.applyAssignment(&forge, false) {
 		return dev
 	}
 	dev.Conclusion, dev.FailedStep = forge.Conclusion, forge.FailedStep
@@ -376,10 +383,12 @@ func Merge(lists ...[]Record) []Record {
 			k := key{r.Device, r.ID, strings.ToLower(r.Repo), r.Forge}
 			if i, ok := seen[k]; ok {
 				switch {
-				case out[i].Confirmed && (out[i].JobID != r.JobID || out[i].RunID != r.RunID):
-					continue
-				case r.Confirmed && (out[i].JobID != r.JobID || out[i].RunID != r.RunID):
-					out[i] = r
+				// Broker copies have no slot. Keep the worker's local fields
+				// and validate the other result even when both have forge logs.
+				case out[i].LogSource == LogForge && r.LogSource == LogForge && r.Slot > 0 && out[i].Slot == 0:
+					out[i] = withForge(r, out[i])
+				case out[i].LogSource == LogForge && r.LogSource == LogForge && out[i].Slot > 0 && r.Slot == 0:
+					out[i] = withForge(out[i], r)
 				case !out[i].Ended() && r.Ended():
 					out[i] = r
 				case r.Ended() && r.LogSource == LogForge && out[i].LogSource != LogForge:

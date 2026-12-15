@@ -574,3 +574,42 @@ func TestReassignedHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryAssignmentBoundaries(t *testing.T) {
+	w := Record{ID: "tm-box-1", Device: "box", Kind: "runner", Forge: "github", Repo: "o/r", JobID: 1, RunID: 11,
+		Executor: "linux", Slot: 2, CPUSeconds: 17, Conclusion: Unknown, LogSource: LogRunnerDiag, Job: "offer"}
+	rep := ForgeReport{ID: w.ID, Device: w.Device, Repo: w.Repo, Forge: w.Forge, JobID: 2, RunID: 22, Job: "taken",
+		RunURL: "https://github.com/o/r/actions/runs/22/job/2", Conclusion: "failure", FailedStep: "lint", Log: []byte("log")}
+	both := func(p Record) []Record {
+		return []Record{Merge([]Record{w}, []Record{p})[0], Merge([]Record{p}, []Record{w})[0]}
+	}
+	local := w
+	local.ApplyForge(rep)
+	if local.RunURL != rep.RunURL {
+		t.Error("missing trusted local result URL")
+	}
+	peer := rep.Record()
+	peer.Confirmed = true
+	peer.RunURL = "javascript:bad"
+	for _, got := range both(peer) {
+		if got.JobID != 2 || got.RunURL != "" || got.CPUSeconds != 17 || got.Slot != 2 {
+			t.Error("peer confirmation displaced worker data")
+		}
+	}
+	for _, id := range []int64{0, -1, 11} {
+		report := rep
+		report.RunID = id
+		if id == 11 {
+			report.JobID = 1
+		}
+		worker := w
+		worker.ApplyForge(report)
+		p := report.Record()
+		p.HasLog = true
+		for _, got := range append(both(p), worker) {
+			if got.JobID != 1 || got.RunID != 11 || got.Job != "offer" || got.Conclusion != Failure || got.FailedStep != "lint" || got.LogSource != LogForge {
+				t.Errorf("lost result for run %d", id)
+			}
+		}
+	}
+}
