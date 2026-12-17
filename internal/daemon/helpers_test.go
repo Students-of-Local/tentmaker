@@ -47,7 +47,7 @@ func TestDefaultPaths(t *testing.T) {
 
 func TestSanitizeDevice(t *testing.T) {
 	for in, want := range map[string]string{
-		"the maintainers-MacBook-Pro.local": "donovans-macbook-pro",
+		"Alices-MacBook-Pro.local": "alices-macbook-pro",
 		"GIGA_PC":                    "giga-pc",
 		"--":                         "device",
 		"box":                        "box",
