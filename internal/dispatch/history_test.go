@@ -149,7 +149,7 @@ func TestBrokerQueued(t *testing.T) {
 
 	c := newRig(t, checksRepo(repoSite))
 	c.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\nlint\n"))
-	c.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	c.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	c.forge.SetStatus(repoSite, sha1, "tentmaker/lint", "success")
 	c.tick()
 	if got := c.broker.Queued(repoSite, sha1, 0); len(got) != 1 || got[0] != "tentmaker/test" {

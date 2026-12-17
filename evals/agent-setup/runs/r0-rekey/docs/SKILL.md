@@ -10,7 +10,7 @@ description: >-
 
 Tentmaker runs CI jobs in throwaway sandboxes on the user's own devices, pooled
 over Tailscale. You drive it with the `tentmaker` CLI. The command contract is
-https://github.com/baney75/tentmaker/blob/main/docs/CLI.md; use only commands
+https://github.com/Students-of-Local/tentmaker/blob/main/docs/CLI.md; use only commands
 and flags it defines.
 
 ## Contract
@@ -45,11 +45,11 @@ set up (exit 4), or running (exit 0). If running, skip to step 5.
 ### 2. Install the binary
 Linux and macOS:
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --no-setup
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --no-setup
 ```
 Windows, in an Administrator PowerShell:
 ```powershell
-$env:TENTMAKER_NO_SETUP = '1'; irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+$env:TENTMAKER_NO_SETUP = '1'; irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 Use `--channel dev` (or `$env:TENTMAKER_CHANNEL = 'dev'`) only when the human
 asks for dev builds. Done when `tentmaker version --json` exits 0. If the

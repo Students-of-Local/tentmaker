@@ -23,7 +23,7 @@ func TestDaemonRunHistory(t *testing.T) {
 		c.Mesh.Enabled = false
 		c.Alerts = []config.Alert{{URLSecret: "no-such-secret", On: "failure"}}
 	})
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", RunID: 77, Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", RunID: 77, Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 	defer r.stop()
 	r.eventually("a runner to start", func() bool { return len(r.ex.Running()) == 1 })
@@ -44,7 +44,7 @@ func TestDaemonRunHistory(t *testing.T) {
 	r.ex.Exit(name)
 	r.eventually("the job to be kept", func() bool {
 		var a runs.Answer
-		return c.Get(ctx, "/v1/runs?failed=1&repo=baney75/app", &a) == nil && len(a.Records) == 1 && a.Records[0].Ended()
+		return c.Get(ctx, "/v1/runs?failed=1&repo=example-org/app", &a) == nil && len(a.Records) == 1 && a.Records[0].Ended()
 	})
 	if err := c.Get(ctx, "/v1/runs/log?id="+name, &l); err != nil || l.Running || !strings.Contains(string(l.Data), "***") ||
 		strings.Contains(string(l.Data), "ghp_") {
@@ -56,10 +56,10 @@ func TestDaemonRunHistory(t *testing.T) {
 	}
 
 	var ra control.RerunAnswer
-	if err := c.PostFor(ctx, "/v1/rerun", control.RerunRequest{Repo: "baney75/app", RunID: 77}, &ra); err != nil || ra.Broker != "box" {
+	if err := c.PostFor(ctx, "/v1/rerun", control.RerunRequest{Repo: "example-org/app", RunID: 77}, &ra); err != nil || ra.Broker != "box" {
 		t.Fatalf("rerun = %+v %v", ra, err)
 	}
-	if got := r.forge.Reruns("baney75/app"); len(got) != 1 || got[0] != 77 {
+	if got := r.forge.Reruns("example-org/app"); len(got) != 1 || got[0] != 77 {
 		t.Fatalf("forge reruns = %v", got)
 	}
 	if err := c.PostFor(ctx, "/v1/rerun", control.RerunRequest{Repo: "someone/else", RunID: 1}, &ra); err == nil {
@@ -90,11 +90,11 @@ func TestDaemonForgeResult(t *testing.T) {
 	r.executors = func(config.Config, func(core.Platform) (string, error), *slog.Logger) ([]core.Executor, []core.Problem) {
 		return []core.Executor{plainExec{r.ex}}, nil
 	}
-	j := r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "test", RunID: 78, HeadSHA: "abcdef1234567",
+	j := r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "test", RunID: 78, HeadSHA: "abcdef1234567",
 		Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	forgeLog := "##[group]Run go test ./...\n--- FAIL: TestParse (0.00s)\n    parse_test.go:12: got ghp_abcdefghijklmnopqrstuvwxyz0123456789\n" +
-		"FAIL\tgithub.com/baney75/app\t0.01s\n##[error]Process completed with exit code 1.\n"
-	r.forge.SetReport("baney75/app", j.ID, core.JobReport{Conclusion: "failure", FailedStep: "Run go test ./...",
+		"FAIL\tgithub.com/example-org/app\t0.01s\n##[error]Process completed with exit code 1.\n"
+	r.forge.SetReport("example-org/app", j.ID, core.JobReport{Conclusion: "failure", FailedStep: "Run go test ./...",
 		Log: []byte(forgeLog)}, nil)
 	r.start()
 	defer r.stop()

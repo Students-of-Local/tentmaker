@@ -15,7 +15,7 @@ func TestAlertsLoadAndValidate(t *testing.T) {
 [[alerts]]
 url_secret = "slack-ci"
 on = "failure"
-repos = ["baney75/site"]
+repos = ["example-org/site"]
 
 [[alerts]]
 url = "https://ntfy.sh/tentmaker-ci"
@@ -30,7 +30,7 @@ min_duration = "20m"
 		t.Fatal(err)
 	}
 	if c.HistoryMax != 500 || len(c.Alerts) != 2 || c.Alerts[0].URLSecret != "slack-ci" ||
-		c.Alerts[1].MinDuration != Duration(20*time.Minute) || c.Alerts[0].Repos[0] != "baney75/site" {
+		c.Alerts[1].MinDuration != Duration(20*time.Minute) || c.Alerts[0].Repos[0] != "example-org/site" {
 		t.Fatalf("loaded %+v", c)
 	}
 	if p := c.Validate(); len(p) != 0 {

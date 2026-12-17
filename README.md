@@ -267,22 +267,22 @@ all.
 ```text
 $ tentmaker runs
 CONCLUSION         REPO          JOB        DEVICE  QUEUED  DURATION  PEAK MEM  ENDED      ID
-running            baney75/app   build      mac     -       2m00s     -         -          tm-mac-1
-failure (go test)  baney75/site  ci / test  box     30s     4m30s     3.0GiB    5m00s ago  tm-box-1
-success            baney75/site  ci / lint  box     -       1m00s     512MiB    8m00s ago  tm-box-2
+running            example/app   build      mac     -       2m00s     -         -          tm-mac-1
+failure (go test)  example/site  ci / test  box     30s     4m30s     3.0GiB    5m00s ago  tm-box-1
+success            example/site  ci / lint  box     -       1m00s     512MiB    8m00s ago  tm-box-2
 
 $ tentmaker logs tm-box-1 -n 4
     login_test.go:41: got 500, want 200
 FAIL
-FAIL	github.com/baney75/site/auth	0.311s
+FAIL	github.com/example/site/auth	0.311s
 ##[error]Process completed with exit code 1.
 
 $ sudo tentmaker rerun tm-box-1
-Asked the forge to rerun the failed jobs of run 41 in baney75/site (through box).
+Asked the forge to rerun the failed jobs of run 41 in example/site (through box).
 
 $ tentmaker stats --since 7d
 REPO          JOBS  FAILED  QUEUE P50  QUEUE P95  RUN P50  RUN P95  MINUTES  EST. SAVED
-baney75/site  2     50%     30s        30s        1m00s    4m30s    6        $0.04
+example/site  2     50%     30s        30s        1m00s    4m30s    6        $0.04
 Last 7d. estimated saving: billed minutes at GitHub-hosted per-minute rates as of 2026-01-01 (Linux $0.006, Windows $0.010, macOS $0.062); an estimate, not a bill
 ```
 

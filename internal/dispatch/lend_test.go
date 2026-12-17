@@ -46,7 +46,7 @@ func grantedJobs(r *rig) map[int64]bool {
 
 func TestTrustedGuestGetsOnlyListedVouchedJobs(t *testing.T) {
 	t.Parallel()
-	open := "baney75/open-forks"
+	open := "example-org/open-forks"
 	r := newRig(t, runnerRepo(repoApp), runnerRepo(repoSite), runnerRepo(open))
 	r.forge.SetRepo(core.RepoInfo{Repo: repoApp, DefaultBranch: "main", ForkPolicy: "off"})
 	r.forge.SetRepo(core.RepoInfo{Repo: repoSite, DefaultBranch: "main", ForkPolicy: "off"})
@@ -94,7 +94,7 @@ func TestTrustedGuestGetsOnlyListedVouchedJobs(t *testing.T) {
 // push job queued beside the fork PR (review of #60 first-F1, first-F2).
 func TestPublicGuestGetsNoWorkAndOwnersKeepThePush(t *testing.T) {
 	t.Parallel()
-	pub := "baney75/public"
+	pub := "example-org/public"
 	r := newRig(t, config.Repo{Name: pub, Mode: "runner", AllowPublic: true, LendPublic: true})
 	r.forge.SetRepo(core.RepoInfo{Repo: pub, DefaultBranch: "main", Public: true, ForkPolicy: "approve_all"})
 	w := r.addWorker("bob-pc", 10)

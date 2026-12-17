@@ -46,7 +46,7 @@ func TestCacheIsExclusiveToOneTrustedRepo(t *testing.T) {
 		{"another repo while one holds a cache", []*jobRec{heldBy(repoApp)}, cacheOffer(repoSite, true, false), false, false},
 		{"an untrusted job of the holding repo", []*jobRec{heldBy(repoApp)}, cacheOffer(repoApp, false, false), false, false},
 		{"a drained job of another repo", []*jobRec{heldBy(repoApp)}, cacheOffer(repoSite, true, true), false, false},
-		{"the holding repo, any case", []*jobRec{heldBy(repoApp)}, cacheOffer("Baney75/APP", true, false), true, true},
+		{"the holding repo, any case", []*jobRec{heldBy(repoApp)}, cacheOffer("Example-Org/APP", true, false), true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w.st.Jobs, w.st.Dirty, w.st.DirtyTrust = tc.jobs, false, ""
@@ -134,7 +134,7 @@ func TestBrokerKeepsOtherReposOffACachedDevice(t *testing.T) {
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.tick()
 	first := started(w.ex)
 	if len(first) != 1 {
@@ -145,9 +145,9 @@ func TestBrokerKeepsOtherReposOffACachedDevice(t *testing.T) {
 	}
 
 	r.forge.SetFile(repoApp, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.forge.SetFile(repoSite, sha2, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha2, Ref: "main", Author: "baney75"}, {SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha2, Ref: "main", Author: "example-org"}, {SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.run(6*time.Second, time.Second)
 	names := started(w.ex)
 	if len(names) != 2 {
@@ -227,7 +227,7 @@ func TestResetFreesTheCacheHold(t *testing.T) {
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
 	r.forge.SetFile(repoApp, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.tick()
 	first := started(w.ex)
 	if len(first) != 1 {
@@ -264,7 +264,7 @@ func TestOneExchangeOfTwoReposStartsBoth(t *testing.T) {
 	w.ex.SetCachesRepos(true)
 	for _, repo := range []string{repoSite, repoApp} {
 		r.forge.SetFile(repo, sha1, ciWorkflow, []byte("test\n"))
-		r.forge.SetCommits(repo, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+		r.forge.SetCommits(repo, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	}
 	r.tick()
 	names := started(w.ex)
@@ -320,7 +320,7 @@ func TestIdleHoldEmptiesTheDeviceForAWaitingRepo(t *testing.T) {
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.tick()
 	first := started(w.ex)
 	if len(first) != 1 {
@@ -329,9 +329,9 @@ func TestIdleHoldEmptiesTheDeviceForAWaitingRepo(t *testing.T) {
 	w.ex.SetResult(first[0], core.CheckResult{State: "success", Description: "ok"})
 	w.ex.Exit(first[0])
 	r.forge.SetFile(repoApp, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.forge.SetFile(repoSite, sha2, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha2, Ref: "main", Author: "baney75"}, {SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha2, Ref: "main", Author: "example-org"}, {SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.run(8*time.Second, time.Second)
 	if names := started(w.ex); len(names) != 1 {
 		t.Fatalf("starts = %v, want none before the reset", names)
@@ -358,7 +358,7 @@ func TestFailedResetAfterReleaseFreesTheHold(t *testing.T) {
 	w := r.addWorker("alpha", 8)
 	w.ex.SetCachesRepos(true)
 	r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.tick()
 	first := started(w.ex)
 	if len(first) != 1 {
@@ -378,7 +378,7 @@ func TestFailedResetAfterReleaseFreesTheHold(t *testing.T) {
 	}
 	w.ex.SetResetErr(&core.CacheFreedError{Err: errors.New("reset: images left after reset")})
 	r.forge.SetFile(repoApp, sha1, ciWorkflow, []byte("test\n"))
-	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+	r.forge.SetCommits(repoApp, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 	r.run(3*time.Minute, 5*time.Second)
 	app := false
 	for _, n := range started(w.ex) {

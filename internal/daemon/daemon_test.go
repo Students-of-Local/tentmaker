@@ -152,7 +152,7 @@ func newRig(t *testing.T, edit func(*config.Config)) *rig {
 	}
 	cfg := config.Default(16<<30, 8)
 	cfg.Device = "box"
-	cfg.Repos = []config.Repo{{Name: "baney75/app"}}
+	cfg.Repos = []config.Repo{{Name: "example-org/app"}}
 	cfg.Budget.Everyday = config.Profile{Memory: 4 * config.GiB, CPUs: 4}
 	cfg.Budget.Boost = config.Profile{Memory: 8 * config.GiB, CPUs: 8}
 	cfg.Update.Auto = false
@@ -259,12 +259,12 @@ func (w testWriter) Write(p []byte) (int, error) {
 func TestDaemonEndToEnd(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 
 	// A queued job becomes a started runner.
 	r.eventually("a runner to start", func() bool { return len(r.ex.Running()) == 1 })
-	if g := r.forge.Grants(); len(g) != 1 || g[0].Repo != "baney75/app" {
+	if g := r.forge.Grants(); len(g) != 1 || g[0].Repo != "example-org/app" {
 		t.Fatalf("grants %+v", g)
 	}
 
@@ -581,7 +581,7 @@ func TestDaemonAutoUpdateHoldsAdmissionAcrossTheSwap(t *testing.T) {
 func TestDaemonAutoUpdateWaitsForJobs(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, func(c *config.Config) { c.Update.Auto = true; c.Mesh.Enabled = false })
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 	r.eventually("a runner to start", func() bool { return len(r.d.Status(context.Background()).Worker.Running) == 1 })
 	r.up.newer.Store(true)
@@ -612,11 +612,11 @@ func TestDaemonChecksRelay(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	r := newRig(t, func(c *config.Config) {
 		c.Mesh.Enabled = false
-		c.Repos = []config.Repo{{Name: "baney75/app", Mode: "checks"}}
+		c.Repos = []config.Repo{{Name: "example-org/app", Mode: "checks"}}
 	})
-	r.forge.SetFile("baney75/app", sha, ".github/workflows/ci.yml",
+	r.forge.SetFile("example-org/app", sha, ".github/workflows/ci.yml",
 		[]byte("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"))
-	r.forge.SetCommits("baney75/app", []core.Commit{{SHA: sha, Ref: "main"}})
+	r.forge.SetCommits("example-org/app", []core.Commit{{SHA: sha, Ref: "main"}})
 	r.start()
 	defer r.stop()
 	r.eventually("a check to start", func() bool { return len(r.ex.Running()) == 1 })
@@ -653,7 +653,7 @@ func TestDaemonChecksRelay(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || string(body) != "tarball of /baney75/app/archive/"+sha+".tar.gz" {
+	if resp.StatusCode != 200 || string(body) != "tarball of /example-org/app/archive/"+sha+".tar.gz" {
 		t.Fatalf("relay: %d %q", resp.StatusCode, body)
 	}
 }

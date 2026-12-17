@@ -27,7 +27,7 @@ import (
 func TestSetupYesJSON(t *testing.T) {
 	f := newFixture(t)
 	f.serveControl()
-	args := []string{"setup", "--yes", "--json", "--token-stdin", "--repo", "baney75/app", "--memory", "4GiB", "--boost-memory", "12GiB", "--pool", "home"}
+	args := []string{"setup", "--yes", "--json", "--token-stdin", "--repo", "example-org/app", "--memory", "4GiB", "--boost-memory", "12GiB", "--pool", "home"}
 	code := f.run(canary+"\n", args...)
 	if code != ExitOK {
 		t.Fatalf("exit %d\n%s\n%s", code, f.stdout, f.stderr)
@@ -56,7 +56,7 @@ func TestSetupYesJSON(t *testing.T) {
 	if cfg.Device != "test-box" || cfg.Budget.Everyday.Memory != 4*config.GiB || cfg.Budget.Boost.Memory != 12*config.GiB {
 		t.Errorf("config %+v", cfg)
 	}
-	if len(cfg.Repos) != 1 || cfg.Repos[0].Name != "baney75/app" || cfg.Repos[0].Mode != "runner" {
+	if len(cfg.Repos) != 1 || cfg.Repos[0].Name != "example-org/app" || cfg.Repos[0].Mode != "runner" {
 		t.Errorf("repos %+v", cfg.Repos)
 	}
 	if cfg.Mesh.Pool != "home" || !cfg.Mesh.Enabled {
@@ -169,7 +169,7 @@ func TestSetupWizard(t *testing.T) {
 	f.env.ReadSecret = func() ([]byte, error) { return []byte(""), nil } // Enter: no credential
 	// An origin in the current folder is offered as the default repo.
 	os.MkdirAll(filepath.Join(f.root, ".git"), 0o755)
-	os.WriteFile(filepath.Join(f.root, ".git", "config"), []byte("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:baney75/site.git\n"), 0o644)
+	os.WriteFile(filepath.Join(f.root, ".git", "config"), []byte("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:example-org/site.git\n"), 0o644)
 	answers := strings.Join([]string{"", "5GiB", "nonsense", "11GiB", "off", ""}, "\n") + "\n"
 	code := f.run(answers, "setup", "--no-service", "--no-mesh")
 	if code != ExitOK {
@@ -179,7 +179,7 @@ func TestSetupWizard(t *testing.T) {
 	if cfg.Device != "test-box" || cfg.Budget.Everyday.Memory != 5*config.GiB || cfg.Budget.Boost.Memory != 11*config.GiB || cfg.Budget.OnBattery != "off" {
 		t.Errorf("config %+v", cfg.Budget)
 	}
-	if len(cfg.Repos) != 1 || cfg.Repos[0].Name != "baney75/site" {
+	if len(cfg.Repos) != 1 || cfg.Repos[0].Name != "example-org/site" {
 		t.Errorf("repos %+v", cfg.Repos)
 	}
 	if !strings.Contains(f.stderr.String(), "[8GiB]") && !strings.Contains(f.stderr.String(), "[") {

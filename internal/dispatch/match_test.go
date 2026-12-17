@@ -74,19 +74,19 @@ func TestRunnerNameAlwaysValid(t *testing.T) {
 
 func TestDenied(t *testing.T) {
 	t.Parallel()
-	pats := []string{"evil/*", "Baney75/Secret"}
+	pats := []string{"evil/*", "Example-Org/Secret"}
 	for repo, want := range map[string]bool{
 		"evil/thing":     true,
 		"EVIL/x":         true,
-		"baney75/secret": true,
-		"baney75/app":    false,
+		"example-org/secret": true,
+		"example-org/app":    false,
 		"notevil/x":      false,
 	} {
 		if got := Denied(repo, pats); got != want {
 			t.Errorf("Denied(%s) = %v", repo, got)
 		}
 	}
-	if !Denied("baney75/app", []string{"["}) {
+	if !Denied("example-org/app", []string{"["}) {
 		t.Errorf("a malformed pattern must deny (fail closed)")
 	}
 }

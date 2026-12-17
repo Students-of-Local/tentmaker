@@ -58,10 +58,10 @@ func TestChecksModeEndToEnd(t *testing.T) {
 	}
 	r.forge.SetCommits(repoSite, []core.Commit{
 		{SHA: sha1, Ref: "main", Author: "someone"},
-		{SHA: sha2, Ref: "feature", PR: 7, Author: "baney75"},
-		{SHA: sha5, Ref: "feature", PR: 7, Author: "baney75"}, // an older head of PR 7
+		{SHA: sha2, Ref: "feature", PR: 7, Author: "example-org"},
+		{SHA: sha5, Ref: "feature", PR: 7, Author: "example-org"}, // an older head of PR 7
 		{SHA: sha3, Ref: "mallory", PR: 8, Author: "mallory"},
-		{SHA: sha4, Ref: "fork", PR: 9, Author: "baney75", FromFork: true},
+		{SHA: sha4, Ref: "fork", PR: 9, Author: "example-org", FromFork: true},
 	})
 	r.forge.SetStatus(repoSite, sha1, "tentmaker/lint", "success")
 
@@ -162,7 +162,7 @@ func TestChecksAuthorsListAndForgejoDir(t *testing.T) {
 	r.forge.SetFile(repoSite, sha2, ".forgejo/workflows/ci.yaml", []byte("test\n"))
 	r.forge.SetCommits(repoSite, []core.Commit{
 		{SHA: sha1, Ref: "a", PR: 1, Author: "Friend"},
-		{SHA: sha2, Ref: "b", PR: 2, Author: "baney75"}, // the owner is not in an explicit list
+		{SHA: sha2, Ref: "b", PR: 2, Author: "example-org"}, // the owner is not in an explicit list
 	})
 	r.tick()
 	names := started(w.ex)
@@ -185,7 +185,7 @@ func TestChecksBranches(t *testing.T) {
 		r.forge.SetFile(repoSite, sha, ciWorkflow, []byte("test\n"))
 	}
 	r.forge.SetCommits(repoSite, []core.Commit{
-		{SHA: sha2, Ref: "e2e", PR: 4, Author: "baney75"}, // the PR head is also branch e2e's head
+		{SHA: sha2, Ref: "e2e", PR: 4, Author: "example-org"}, // the PR head is also branch e2e's head
 		{SHA: sha1, Ref: "main"},
 	})
 	r.forge.SetBranch(repoSite, "release", sha3)

@@ -78,12 +78,12 @@ func histFixture(t *testing.T) (*fixture, *fakeHistory) {
 	h := f.daemon.hist()
 	now := time.Now()
 	h.recs = []runs.Record{
-		{ID: "tm-box-1", Repo: "baney75/site", Workflow: "ci", Job: "test", Device: "box", RunID: 41, Platform: "linux/x64",
+		{ID: "tm-box-1", Repo: "example-org/site", Workflow: "ci", Job: "test", Device: "box", RunID: 41, Platform: "linux/x64",
 			QueuedAt: now.Add(-10 * time.Minute), StartedAt: now.Add(-9*time.Minute - 30*time.Second), EndedAt: now.Add(-5 * time.Minute),
 			Conclusion: runs.Failure, FailedStep: "go test", PeakMemoryBytes: 3 << 30},
-		{ID: "tm-box-2", Repo: "baney75/site", Workflow: "ci", Job: "lint", Device: "box", RunID: 41, Platform: "linux/x64",
+		{ID: "tm-box-2", Repo: "example-org/site", Workflow: "ci", Job: "lint", Device: "box", RunID: 41, Platform: "linux/x64",
 			StartedAt: now.Add(-9 * time.Minute), EndedAt: now.Add(-8 * time.Minute), Conclusion: runs.Success, PeakMemoryBytes: 512 << 20},
-		{ID: "tm-mac-1", Kind: core.KindCheck, Repo: "baney75/app", Job: "build", Device: "mac", Platform: "macos/arm64",
+		{ID: "tm-mac-1", Kind: core.KindCheck, Repo: "example-org/app", Job: "build", Device: "mac", Platform: "macos/arm64",
 			StartedAt: now.Add(-2 * time.Minute), Conclusion: runs.Running},
 	}
 	return f, h
@@ -107,7 +107,7 @@ func TestRunsCommand(t *testing.T) {
 	if err := json.Unmarshal(f.stdout.Bytes(), &v); err != nil || len(v.Records) != 1 || v.Records[0].ID != "tm-box-1" || v.Service != "running" {
 		t.Fatalf("runs --failed --json = %+v %v", v, err)
 	}
-	f.run("", "runs", "--repo", "baney75/app", "-n", "5", "--json")
+	f.run("", "runs", "--repo", "example-org/app", "-n", "5", "--json")
 	if err := json.Unmarshal(f.stdout.Bytes(), &v); err != nil || len(v.Records) != 1 || v.Records[0].ID != "tm-mac-1" {
 		t.Fatalf("runs --repo = %+v %v", v, err)
 	}
@@ -181,10 +181,10 @@ func TestNewBytes(t *testing.T) {
 
 func TestRerunCommand(t *testing.T) {
 	f, h := histFixture(t)
-	if code := f.run("", "rerun", "tm-box-1"); code != ExitOK || !strings.Contains(f.stdout.String(), "run 41 in baney75/site") {
+	if code := f.run("", "rerun", "tm-box-1"); code != ExitOK || !strings.Contains(f.stdout.String(), "run 41 in example-org/site") {
 		t.Fatalf("rerun by id = %d %q %s", code, f.stdout, f.stderr)
 	}
-	if code := f.run("", "rerun", "https://github.com/baney75/other/actions/runs/77/job/1", "--json"); code != ExitOK {
+	if code := f.run("", "rerun", "https://github.com/example-org/other/actions/runs/77/job/1", "--json"); code != ExitOK {
 		t.Fatal(f.stderr.String())
 	}
 	if m := f.jsonObject(nil); m["broker"] != "box" || m["run_id"] != float64(77) {
@@ -195,7 +195,7 @@ func TestRerunCommand(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.reruns) != 2 || h.reruns[0] != (control.RerunRequest{Repo: "baney75/site", RunID: 41}) || h.reruns[1].Repo != "baney75/other" {
+	if len(h.reruns) != 2 || h.reruns[0] != (control.RerunRequest{Repo: "example-org/site", RunID: 41}) || h.reruns[1].Repo != "example-org/other" {
 		t.Fatalf("reruns = %+v", h.reruns)
 	}
 }
@@ -206,12 +206,12 @@ func TestStatsCommand(t *testing.T) {
 		t.Fatal(f.stderr.String())
 	}
 	out := f.stdout.String()
-	for _, want := range []string{"baney75/site", "50%", "EST. SAVED", "estimate"} {
+	for _, want := range []string{"example-org/site", "50%", "EST. SAVED", "estimate"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stats misses %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "baney75/app") {
+	if strings.Contains(out, "example-org/app") {
 		t.Errorf("a running job counted:\n%s", out)
 	}
 	f.run("", "stats", "--json")
@@ -271,7 +271,7 @@ func TestMCPWaitForRun(t *testing.T) {
 		}
 	}
 	a := &app{env: f.env, ctx: context.Background(), json: true}
-	got, err := (controller{a}).WaitForRun(context.Background(), "baney75/site", "abc1234", "", 10*time.Minute)
+	got, err := (controller{a}).WaitForRun(context.Background(), "example-org/site", "abc1234", "", 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestMCPWaitForRun(t *testing.T) {
 	h.recs[0].Conclusion, h.recs[0].EndedAt = runs.Running, time.Time{}
 	h.mu.Unlock()
 	sleeps = 100
-	got, err = (controller{a}).WaitForRun(context.Background(), "", "", "https://github.com/baney75/site/actions/runs/41", time.Minute)
+	got, err = (controller{a}).WaitForRun(context.Background(), "", "", "https://github.com/example-org/site/actions/runs/41", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestMCPWaitForRun(t *testing.T) {
 	}
 
 	// Nothing for the commit: a note says so.
-	got, _ = (controller{a}).WaitForRun(context.Background(), "baney75/site", "fff0000", "", 30*time.Second)
+	got, _ = (controller{a}).WaitForRun(context.Background(), "example-org/site", "fff0000", "", 30*time.Second)
 	if v := got.(waitView); !v.TimedOut || len(v.Jobs) != 0 || !strings.Contains(v.Note, "no Tentmaker job") {
 		t.Fatalf("empty wait = %+v", v)
 	}

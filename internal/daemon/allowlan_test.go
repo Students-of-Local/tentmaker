@@ -108,7 +108,7 @@ func TestDaemonReloadAllowLANRebuildsExecutors(t *testing.T) {
 	}
 
 	// A job arrives: the new executor checks the rules and refuses it.
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.eventually("a refused start", func() bool {
 		st := r.d.Status(context.Background())
 		return st.Worker != nil && len(st.Worker.Executors) == 1 && strings.Contains(st.Worker.Executors[0].LastError, "run sudo tentmaker setup")

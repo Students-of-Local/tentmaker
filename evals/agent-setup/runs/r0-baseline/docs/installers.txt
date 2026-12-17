@@ -14,10 +14,10 @@ usage: install.sh [--channel stable|dev] [--version X.Y.Z] [--prefix DIR]
   -h, --help             show this help
 
 Example for agents:
-  curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+  curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
     sh -s -- --yes -- --json --memory 4GiB --boost-memory 12GiB --repo owner/name
 
-Docs: https://github.com/baney75/tentmaker
+Docs: https://github.com/Students-of-Local/tentmaker
 
 
 install.ps1 help:
@@ -34,7 +34,7 @@ install.ps1 help:
 
   One line, from an Administrator PowerShell:
 
-    irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+    irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 
   Piped through iex the script can't take parameters, so it reads these
   environment variables instead (set them first, in the same session):
@@ -51,9 +51,9 @@ install.ps1 help:
   takes parameters:
 
     .\install.ps1 -Channel dev -Yes -SetupArgs '--memory','4GiB'
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1))) -Channel dev -Yes
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1))) -Channel dev -Yes
 
-  TENTMAKER_DOWNLOAD_BASE replaces https://github.com/baney75/tentmaker/releases
+  TENTMAKER_DOWNLOAD_BASE replaces https://github.com/Students-of-Local/tentmaker/releases
   (a URL or a local directory with the same layout) for testing.
 
 .PARAMETER Channel

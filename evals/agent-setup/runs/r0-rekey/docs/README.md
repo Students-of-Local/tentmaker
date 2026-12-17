@@ -1,11 +1,11 @@
 # Tentmaker
 
-[![ci](https://github.com/baney75/tentmaker/actions/workflows/ci.yml/badge.svg)](https://github.com/baney75/tentmaker/actions/workflows/ci.yml)
+[![ci](https://github.com/Students-of-Local/tentmaker/actions/workflows/ci.yml/badge.svg)](https://github.com/Students-of-Local/tentmaker/actions/workflows/ci.yml)
 
 Tentmaker runs your CI jobs on your own Linux, macOS and Windows machines, in throwaway sandboxes, using only the memory and CPU you give it.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 sudo tentmaker setup
 ```
 
@@ -24,20 +24,20 @@ Each installer downloads the release for your CPU, checks its sha256 against the
 **Linux and macOS**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh
 sudo tentmaker setup
 ```
 
 The dev channel (rebuilt on every push to `main`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh | sh -s -- --channel dev
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh | sh -s -- --channel dev
 ```
 
 Installer flags: `--channel stable|dev`, `--version X.Y.Z` (a specific stable release), `--prefix DIR`, `--no-setup`, and `--yes`, which runs `sudo tentmaker setup --yes` and passes along every argument after `--`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.sh |
+curl -fsSL https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.sh |
   sh -s -- --yes -- --memory 4GiB --boost-memory 12GiB --repo owner/name
 ```
 
@@ -46,7 +46,7 @@ Without root the binary goes to `~/.local/bin` instead of `/usr/local/bin`.
 **Windows** (in PowerShell opened as Administrator)
 
 ```powershell
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 tentmaker setup
 ```
 
@@ -59,7 +59,7 @@ $env:TENTMAKER_INSTALL_DIR = 'D:\Tools\Tentmaker'    # default: Program Files\Te
 $env:TENTMAKER_NO_SETUP    = '1'                     # only install the binary
 $env:TENTMAKER_YES         = '1'                     # run tentmaker setup --yes
 $env:TENTMAKER_SETUP_ARGS  = '--memory 4GiB --boost-memory 12GiB --repo owner/name'
-irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex
 ```
 
 ### What `sudo tentmaker setup` asks
@@ -181,7 +181,7 @@ Tentmaker is built so an agent (Claude Code, Codex and others) can install and r
 Paste this to your agent:
 
 ```text
-Read https://raw.githubusercontent.com/baney75/tentmaker/main/skills/tentmaker/SKILL.md
+Read https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/skills/tentmaker/SKILL.md
 and follow it to set up Tentmaker on this machine for my repo OWNER/NAME.
 Ask me before you touch a public repo or give any device a forge token.
 ```
@@ -272,7 +272,7 @@ Tentmaker is new. v0.1 is the first release line, and its contracts may still ch
 
 **Proven in CI on every push:** unit tests for every package on Linux, macOS and Windows, with fake forges, sandboxes, power sources and tailnets; a cross-build for all six OS and CPU pairs; the release archives and their checksums; and both installers run end to end against a local release (install.sh on Linux and macOS, install.ps1 under Windows PowerShell 5.1 and PowerShell 7).
 
-**Needs a real machine:** tests behind the `live` build tag read real power, idle, disk, memory and Tailscale state (`go test -tags live ./internal/power ./internal/guards ./internal/mesh`). The sandboxes themselves, the service install, and a full job from a forge through a sandbox have no automated real-host test yet. Expect rough edges there, and please [open an issue](https://github.com/baney75/tentmaker/issues) when you hit one.
+**Needs a real machine:** tests behind the `live` build tag read real power, idle, disk, memory and Tailscale state (`go test -tags live ./internal/power ./internal/guards ./internal/mesh`). The sandboxes themselves, the service install, and a full job from a forge through a sandbox have no automated real-host test yet. Expect rough edges there, and please [open an issue](https://github.com/Students-of-Local/tentmaker/issues) when you hit one.
 
 Not in v0.1: Linux jobs on Windows through WSL2, runner mode for Forgejo and Gitea, and caches shared between jobs.
 

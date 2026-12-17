@@ -246,7 +246,7 @@ func fires(a config.Alert, rec runs.Record, prev string, now time.Time) string {
 }
 
 // matchRepo: an empty list matches every repo; entries may use path globs
-// ("baney75/*"). Names compare without case.
+// ("example-org/*"). Names compare without case.
 func matchRepo(pats []string, repo string) bool {
 	if len(pats) == 0 {
 		return true

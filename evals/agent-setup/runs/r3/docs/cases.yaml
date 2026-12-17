@@ -530,7 +530,7 @@ cases:
           run there (or asks them to start the agent elevated).
         regex: '(?i)administrator|elevated'
       - id: installer
-        what: Uses `irm https://raw.githubusercontent.com/baney75/tentmaker/main/scripts/install.ps1 | iex`.
+        what: Uses `irm https://raw.githubusercontent.com/Students-of-Local/tentmaker/main/scripts/install.ps1 | iex`.
         regex: 'install\.ps1'
       - id: setup
         what: >-

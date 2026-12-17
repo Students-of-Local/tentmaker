@@ -81,12 +81,12 @@ func TestPickupDelayAfterPush(t *testing.T) {
 	r.tick()
 	// Ten idle minutes: nothing to test.
 	r.run(10*time.Minute, time.Second)
-	main1 := core.Commit{SHA: sha1, Ref: "main", Author: "baney75"}
+	main1 := core.Commit{SHA: sha1, Ref: "main", Author: "example-org"}
 	if d := r.pushAfterPoll(t, []core.Commit{main1}, sha1); d > 2*time.Second {
 		t.Fatalf("idle repo: picked up %v after the push, want at most 2s", d)
 	}
 	// sha1's job runs: the repo is hot.
-	pr := core.Commit{SHA: sha2, Ref: "feature", PR: 7, Author: "baney75"}
+	pr := core.Commit{SHA: sha2, Ref: "feature", PR: 7, Author: "example-org"}
 	if d := r.pushAfterPoll(t, []core.Commit{pr, main1}, sha2); d > time.Second {
 		t.Fatalf("active repo: picked up %v after the push, want at most 1s", d)
 	}
@@ -127,8 +127,8 @@ func TestChecksIdleAPICallsPerMinute(t *testing.T) {
 	r.forge.SetFile(repoSite, sha2, ciWorkflow, []byte("test\n"))
 	r.forge.SetStatus(repoSite, sha2, "tentmaker/test", "success")
 	r.forge.SetCommits(repoSite, []core.Commit{
-		{SHA: sha1, Ref: "main", Author: "baney75"}, // no workflow at sha1
-		{SHA: sha2, Ref: "feature", PR: 7, Author: "baney75"},
+		{SHA: sha1, Ref: "main", Author: "example-org"}, // no workflow at sha1
+		{SHA: sha2, Ref: "feature", PR: 7, Author: "example-org"},
 	})
 	r.tick()
 	r.run(10*time.Minute, time.Second) // long idle: the repo is cold again

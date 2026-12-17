@@ -32,7 +32,7 @@ func TestBuildCLIDryRunExpiryRepoACLMCPConfinementAndExport(t *testing.T) {
 	if c := f.run("", "build", "apk", repo, "--sign", "old", "--dry-run", "--json"); c == ExitOK || !strings.Contains(f.stdout.String(), "expired") {
 		t.Fatalf("expected expired refusal: %s", f.stdout)
 	}
-	if c := f.run("unit-val-alpha", "signing", "add", "android", "--name", "acl", "--keystore-file", ks, "--alias", "app", "--allow-repo", "baney75/other", "--secret-stdin", "--json"); c != ExitOK {
+	if c := f.run("unit-val-alpha", "signing", "add", "android", "--name", "acl", "--keystore-file", ks, "--alias", "app", "--allow-repo", "example-org/other", "--secret-stdin", "--json"); c != ExitOK {
 		t.Fatalf("signing add acl: %s", f.stderr)
 	}
 	if c := f.run("", "build", "apk", repo, "--sign", "acl", "--dry-run", "--json"); c == ExitOK || !strings.Contains(f.stdout.String(), "not allowed") {
