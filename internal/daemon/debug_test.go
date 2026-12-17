@@ -33,7 +33,7 @@ func TestWhyAndDebugExecTranscript(t *testing.T) {
 		c.Mesh.Enabled = false
 		c.Repos[0].Debug.KeepFailed = config.Duration(10 * time.Minute)
 	})
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "test", RunID: 81, HeadSHA: "abcdef1234567",
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "test", RunID: 81, HeadSHA: "abcdef1234567",
 		Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 	defer r.stop()
@@ -67,16 +67,16 @@ func TestWhyAndDebugExecTranscript(t *testing.T) {
 	}
 	b, _ := json.MarshalIndent(why, "", "  ")
 	t.Logf("why %s:\n%s", name, b)
-	if why.Conclusion != runs.Failure || why.Repo != "baney75/app" || len(why.Failures) != 1 ||
+	if why.Conclusion != runs.Failure || why.Repo != "example-org/app" || len(why.Failures) != 1 ||
 		why.Failures[0].Test != "app/parse.TestParse" || why.Failures[0].Message != "want 2, got 3" ||
 		why.ErrorLine == 0 || !strings.Contains(strings.Join(why.Log, "\n"), "--- FAIL: TestParse") || why.KeptUntil.IsZero() {
 		t.Fatalf("why = %s", b)
 	}
-	if byRun, err := c.Why(ctx, control.WhyRequest{Repo: "baney75/app", RunID: 81}); err != nil || byRun.ID != name {
+	if byRun, err := c.Why(ctx, control.WhyRequest{Repo: "example-org/app", RunID: 81}); err != nil || byRun.ID != name {
 		t.Fatalf("why by run = %+v %v", byRun, err)
 	}
 	var e *control.Error
-	if _, err := c.Why(ctx, control.WhyRequest{Repo: "baney75/app", RunID: 999}); !errors.As(err, &e) || e.Status != 404 {
+	if _, err := c.Why(ctx, control.WhyRequest{Repo: "example-org/app", RunID: 999}); !errors.As(err, &e) || e.Status != 404 {
 		t.Fatalf("why of a run with no jobs: %v", err)
 	}
 	ta, err := c.Tests(ctx, name)
@@ -107,7 +107,7 @@ func TestWhyAndDebugExecTranscript(t *testing.T) {
 	}
 
 	// A job this device didn't run is refused with the device that did.
-	r.d.currentHistory().ForgeReport(runs.ForgeReport{ID: "tm-other-1", Device: "other", Repo: "baney75/app", Conclusion: "failure"})
+	r.d.currentHistory().ForgeReport(runs.ForgeReport{ID: "tm-other-1", Device: "other", Repo: "example-org/app", Conclusion: "failure"})
 	if _, err := c.DebugExec(ctx, control.DebugExecRequest{ID: "tm-other-1", Command: "true"}); err == nil ||
 		!strings.Contains(err.Error(), "job tm-other-1 ran on device other; run tentmaker debug there") {
 		t.Fatalf("debug of another device's job: %v", err)

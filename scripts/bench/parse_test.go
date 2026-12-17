@@ -39,7 +39,7 @@ func TestLoadRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.URL != "https://github.com/baney75/tentmaker/actions/runs/100" || r.Date != "2026-11-22" {
+	if r.URL != "https://github.com/Students-of-Local/tentmaker/actions/runs/100" || r.Date != "2026-11-22" {
 		t.Fatalf("run = %+v", r)
 	}
 	if len(r.Samples) != 3 {
@@ -72,7 +72,7 @@ func TestLoadRun(t *testing.T) {
 	if tm.MBps["restore"] != 536.9 {
 		t.Fatalf("Tentmaker restore = %v MB/s, want 536.9", tm.MBps["restore"])
 	}
-	if tm.URL != "https://github.com/baney75/tentmaker/actions/runs/100/job/11" {
+	if tm.URL != "https://github.com/Students-of-Local/tentmaker/actions/runs/100/job/11" {
 		t.Fatalf("Tentmaker sample links to %q, want its device job", tm.URL)
 	}
 	if len(r.Devices) != 1 || r.Devices[0].CPUs != 4 || r.Devices[0].JobURL != tm.URL {

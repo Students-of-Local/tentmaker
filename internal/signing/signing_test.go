@@ -36,7 +36,7 @@ func TestStoreSeparatesMetadataAndSecrets(t *testing.T) {
 		Name: "prod", Platform: PlatformIOS, Mode: ModeAPIKey,
 		TeamID: "TEAM123456", APIKeyID: "KEY123", IssuerID: "ISSUER-UUID",
 		ExportMethod: "app-store", DeviceFamily: "universal",
-		AllowedRepos: []string{"baney75/app"},
+		AllowedRepos: []string{"example-org/app"},
 		ExpiresAt:    time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC),
 	}
 	if err := st.Save(p, SecretPayload{APIKeyPEM: canary}); err != nil {
@@ -48,7 +48,7 @@ func TestStoreSeparatesMetadataAndSecrets(t *testing.T) {
 	if got, err := st.LoadSecret(PlatformIOS, "prod"); err != nil || got.APIKeyPEM != canary {
 		t.Fatalf("LoadSecret = %+v, %v", got, err)
 	}
-	if got, err := st.Get(PlatformIOS, "prod"); err != nil || !got.AllowedForRepo("baney75/app") || got.AllowedForRepo("other/repo") {
+	if got, err := st.Get(PlatformIOS, "prod"); err != nil || !got.AllowedForRepo("example-org/app") || got.AllowedForRepo("other/repo") {
 		t.Fatalf("Get/AllowedForRepo: %+v, %v", got, err)
 	}
 	if exp, err := st.ExpiringSoon(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), 15*24*time.Hour); err != nil || len(exp) != 1 {

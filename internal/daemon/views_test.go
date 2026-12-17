@@ -26,7 +26,7 @@ import (
 // token or a job's JIT config.
 func TestDaemonViews(t *testing.T) {
 	r := newRig(t, nil)
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 	defer r.stop()
 	r.eventually("a runner to start", func() bool { return len(r.ex.Running()) == 1 })
@@ -73,7 +73,7 @@ func TestDaemonViews(t *testing.T) {
 		`tentmaker_jobs_running{device="box"} 1`,
 		`tentmaker_budget_profile{device="box",profile="` + st.Decision.Profile + `"} 1`,
 		fmt.Sprintf(`tentmaker_budget_cpus{device="box"} %g`, st.Decision.Limit.CPUs),
-		`tentmaker_jobs_queued{device="box",forge="github",repo="baney75/app",mode="runner"}`,
+		`tentmaker_jobs_queued{device="box",forge="github",repo="example-org/app",mode="runner"}`,
 		`tentmaker_slots{device="box",state="used"} 1`,
 		`tentmaker_job_start_latency_seconds_count{device="box"}`,
 	} {
@@ -86,7 +86,7 @@ func TestDaemonViews(t *testing.T) {
 	if !strings.HasPrefix(h.Get("Content-Type"), "text/html") || h.Get("Content-Security-Policy") == "" {
 		t.Fatalf("page headers %v", h)
 	}
-	for _, want := range []string{"<h3>box</h3>", ">" + st.Decision.Profile + "</span>", "baney75/app · build", "Running jobs"} {
+	for _, want := range []string{"<h3>box</h3>", ">" + st.Decision.Profile + "</span>", "example-org/app · build", "Running jobs"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -112,7 +112,7 @@ func TestDaemonViews(t *testing.T) {
 // renamed field would leave them blank.
 func TestViewsReadStatusJSON(t *testing.T) {
 	r := newRig(t, nil)
-	r.forge.AddJob(core.Job{Repo: "baney75/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
+	r.forge.AddJob(core.Job{Repo: "example-org/app", Name: "build", Labels: []string{"self-hosted", "tentmaker", "linux"}})
 	r.start()
 	defer r.stop()
 	r.eventually("a runner to start", func() bool { return len(r.ex.Running()) == 1 })
@@ -162,7 +162,7 @@ func TestMetricsCountPastHistoryMax(t *testing.T) {
 	h := r.d.currentHistory()
 	const success = `tentmaker_jobs_finished_total{device="box",result="success"}`
 	for i := 1; i <= 7; i++ {
-		h.JobEnded(runs.Record{ID: fmt.Sprintf("tm-box-%d", i), Kind: core.KindCheck, Repo: "baney75/app", Device: "box",
+		h.JobEnded(runs.Record{ID: fmt.Sprintf("tm-box-%d", i), Kind: core.KindCheck, Repo: "example-org/app", Device: "box",
 			Conclusion: runs.Success, StartedAt: time.Now(), EndedAt: time.Now()}, nil, nil)
 		if got := metricsValue(t, r, success); got != float64(i) {
 			t.Fatalf("after %d successes the counter is %v (history keeps %d)", i, got, h.store.Len())
@@ -218,7 +218,7 @@ func TestMetricsLateForgeResultMovesNothing(t *testing.T) {
 		}
 	}
 	ended := func(id, concl string) {
-		h.JobEnded(runs.Record{ID: id, Kind: core.KindRunner, Forge: "github", Repo: "baney75/app", Device: "box",
+		h.JobEnded(runs.Record{ID: id, Kind: core.KindRunner, Forge: "github", Repo: "example-org/app", Device: "box",
 			Conclusion: concl, LogSource: runs.LogRunnerDiag, StartedAt: now, EndedAt: now}, nil, nil)
 	}
 
@@ -231,7 +231,7 @@ func TestMetricsLateForgeResultMovesNothing(t *testing.T) {
 	}
 	advance(3 * time.Minute) // past runs.ForgeGrace, inside the broker's budget
 	check("past ForgeGrace", map[string]float64{})
-	h.ForgeReport(runs.ForgeReport{ID: "tm-box-1", Device: "box", Repo: "baney75/app", Conclusion: "failure"})
+	h.ForgeReport(runs.ForgeReport{ID: "tm-box-1", Device: "box", Repo: "example-org/app", Conclusion: "failure"})
 	check("after the result", map[string]float64{runs.Failure: 1})
 
 	// No result within the broker's whole budget: counted as unknown. The
@@ -239,7 +239,7 @@ func TestMetricsLateForgeResultMovesNothing(t *testing.T) {
 	ended("tm-box-2", runs.Unknown)
 	advance(dispatch.ReportBudget)
 	check("after the budget", map[string]float64{runs.Failure: 1, runs.Unknown: 1})
-	h.ForgeReport(runs.ForgeReport{ID: "tm-box-2", Device: "box", Repo: "baney75/app", Conclusion: "success"})
+	h.ForgeReport(runs.ForgeReport{ID: "tm-box-2", Device: "box", Repo: "example-org/app", Conclusion: "success"})
 	check("after the late result", map[string]float64{runs.Failure: 1, runs.Unknown: 1})
 	if rec, _ := h.store.Get("tm-box-2"); rec.Conclusion != runs.Success {
 		t.Fatalf("the history still takes the late result: %+v", rec)
@@ -260,11 +260,11 @@ func TestLocalViewsServeThisDeviceAlone(t *testing.T) {
 	r.start()
 	defer r.stop()
 	h := r.d.currentHistory()
-	h.JobEnded(runs.Record{ID: "tm-box-1", Kind: core.KindCheck, Repo: "baney75/app", Device: "box",
+	h.JobEnded(runs.Record{ID: "tm-box-1", Kind: core.KindCheck, Repo: "example-org/app", Device: "box",
 		Conclusion: runs.Failure, StartedAt: time.Now(), EndedAt: time.Now()}, nil, nil)
 	// A failed forge report this broker kept for a job another device ran
 	// stays off this device's page (review sol-F1).
-	h.ForgeReport(runs.ForgeReport{ID: "tm-peer-1", Device: "peer", Repo: "baney75/app", Conclusion: "failure"})
+	h.ForgeReport(runs.ForgeReport{ID: "tm-peer-1", Device: "peer", Repo: "example-org/app", Conclusion: "failure"})
 	if _, ok := h.store.Get("tm-peer-1"); !ok {
 		t.Fatal("the broker kept no record of the peer's job; the test proves nothing")
 	}

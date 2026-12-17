@@ -9,7 +9,7 @@ import (
 	"github.com/Students-of-Local/tentmaker/internal/core"
 )
 
-const repoPub = "baney75/pub"
+const repoPub = "example-org/pub"
 
 func pubRepo() config.Repo { return config.Repo{Name: repoPub, Mode: "runner", AllowPublic: true} }
 
@@ -135,7 +135,7 @@ func TestBrokerOffersOnlyCopyJobsUnderCopyHold(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := copyRig(t, checksRepo(repoSite))
 			r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
-			r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+			r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 			r.addJob(repoPub)
 			r.addJob(repoApp)
 			if err := r.broker.Tick(bg); err != nil {

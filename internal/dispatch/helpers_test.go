@@ -28,9 +28,9 @@ var (
 	errBoom    = errors.New("boom")
 	t0         = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	bg         = context.Background()
-	repoApp    = "baney75/app"
-	repoTools  = "baney75/tools"
-	repoSite   = "baney75/site"
+	repoApp    = "example-org/app"
+	repoTools  = "example-org/tools"
+	repoSite   = "example-org/site"
 	ciWorkflow = ".github/workflows/ci.yml"
 )
 

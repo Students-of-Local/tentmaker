@@ -665,10 +665,10 @@ func TestPollBacksOffWhenIdle(t *testing.T) {
 
 func TestRefusedJobsAndRepos(t *testing.T) {
 	t.Parallel()
-	pub := "baney75/public"
-	pubOK := "baney75/public-ok"
-	pubWeak := "baney75/public-weak"
-	broken := "baney75/broken"
+	pub := "example-org/public"
+	pubOK := "example-org/public-ok"
+	pubWeak := "example-org/public-weak"
+	broken := "example-org/broken"
 	evil := "evil/repo"
 	r := newRig(t, runnerRepo(repoApp), runnerRepo(pub),
 		config.Repo{Name: pubOK, AllowPublic: true}, config.Repo{Name: pubWeak, AllowPublic: true},

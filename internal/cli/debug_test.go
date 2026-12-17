@@ -130,9 +130,9 @@ func debugFixture(t *testing.T, root bool) (*fixture, *fakeDebug) {
 	now := time.Now()
 	h.mu.Lock()
 	h.recs = []runs.Record{
-		{ID: "tm-box-1", Repo: "baney75/site", Workflow: "ci", Job: "test", Device: "box", RunID: 41, Platform: "linux/x64",
+		{ID: "tm-box-1", Repo: "example-org/site", Workflow: "ci", Job: "test", Device: "box", RunID: 41, Platform: "linux/x64",
 			StartedAt: now.Add(-9 * time.Minute), EndedAt: now.Add(-5 * time.Minute), Conclusion: runs.Failure, FailedStep: "go test"},
-		{ID: "tm-box-2", Repo: "baney75/site", Workflow: "ci", Job: "lint", Device: "box", RunID: 41, Platform: "linux/x64",
+		{ID: "tm-box-2", Repo: "example-org/site", Workflow: "ci", Job: "lint", Device: "box", RunID: 41, Platform: "linux/x64",
 			StartedAt: now.Add(-9 * time.Minute), EndedAt: now.Add(-8 * time.Minute), Conclusion: runs.Success},
 	}
 	h.recs[0].SHA = "abcdef1234567"
@@ -190,24 +190,24 @@ func TestWhyCommand(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, f.stderr)
 	}
 	out := f.stdout.String()
-	for _, want := range []string{"failure", "baney75/site", "ci / test", "ref main", "sha abcdef1", "failed step: go test",
+	for _, want := range []string{"failure", "example-org/site", "ci / test", "ref main", "sha abcdef1", "failed step: go test",
 		"failing tests:", "site/parse.TestParse: want 2, got 3", "log around the first error:", "--- FAIL: TestParse",
 		"flaky: no sign of it", "sudo tentmaker debug tm-box-1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("why output misses %q:\n%s", want, out)
 		}
 	}
-	if code := f.run("", "why", "--repo", "baney75/site", "--sha", "abcdef1", "--json"); code != ExitOK {
+	if code := f.run("", "why", "--repo", "example-org/site", "--sha", "abcdef1", "--json"); code != ExitOK {
 		t.Fatal(f.stderr.String())
 	}
 	var w runs.WhyAnswer
 	if err := json.Unmarshal(f.stdout.Bytes(), &w); err != nil || w.ID != "tm-box-1" || len(w.Failures) != 1 || w.ErrorLine != 2 {
 		t.Fatalf("why --repo --sha = %+v %v", w, err)
 	}
-	if code := f.run("", "why", "--repo", "baney75/site", "--run", "41", "--json"); code != ExitOK {
+	if code := f.run("", "why", "--repo", "example-org/site", "--run", "41", "--json"); code != ExitOK {
 		t.Fatal(f.stderr.String())
 	}
-	if code := f.run("", "why", "https://github.com/baney75/site/actions/runs/41", "--json"); code != ExitOK {
+	if code := f.run("", "why", "https://github.com/example-org/site/actions/runs/41", "--json"); code != ExitOK {
 		t.Fatal(f.stderr.String())
 	}
 	for _, bad := range [][]string{{"why"}, {"why", "--repo", "o/r"}, {"why", "tm-box-1", "--repo", "o/r"}, {"why", "--repo", "o/r", "--sha", "abcdef1", "--run", "4"}} {
@@ -215,7 +215,7 @@ func TestWhyCommand(t *testing.T) {
 			t.Errorf("%v: exit %d, want usage", bad, code)
 		}
 	}
-	if code := f.run("", "why", "--repo", "baney75/app", "--sha", "1234567"); code != ExitFailed {
+	if code := f.run("", "why", "--repo", "example-org/app", "--sha", "1234567"); code != ExitFailed {
 		t.Errorf("why with no failed job: exit %d", code)
 	}
 }

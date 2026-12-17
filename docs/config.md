@@ -127,7 +127,7 @@ workflow writes secrets to disk on a device that runs other repos' jobs.
 
 ```toml
 [[repos]]
-name = "baney75/app"
+name = "example/app"
 
 [repos.debug]
 keep_failed = "15m"
@@ -165,7 +165,7 @@ so put the same `[[alerts]]` on every device that should report.
 | `url` | string | | The webhook, `http://` or `https://`. Set this or `url_secret`, not both. |
 | `url_secret` | string | | The name of a secret that holds the webhook URL, for URLs that are themselves credentials (Slack, Discord). The config is readable by local users; the secrets folder is not. Same name rules as a device. |
 | `on` | string | required | `"failure"` (failed or errored jobs), `"recovered"` (a success after a failure of the same repo and job on this device) or `"slow"` (any job that ran at least `min_duration`). |
-| `repos` | list of strings | `[]` (all) | Only these repos. Path globs, like `"baney75/*"`, compared without case. |
+| `repos` | list of strings | `[]` (all) | Only these repos. Path globs, like `"example-org/*"`, compared without case. |
 | `min_duration` | duration | `0` | Only jobs that ran at least this long. Required for `slow`. |
 
 The body fits the URL: `hooks.slack.com` gets Slack's `{"text"}`, a `/api/webhooks/` URL gets
@@ -187,7 +187,7 @@ sudo sh -c 'umask 077; cat > /etc/tentmaker/secrets/slack-ci'   # paste the URL,
 [[alerts]]
 url_secret = "slack-ci"
 on = "failure"
-repos = ["baney75/*"]
+repos = ["example-org/*"]
 
 [[alerts]]
 url = "https://ntfy.sh/my-ci-topic"

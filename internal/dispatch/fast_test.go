@@ -88,13 +88,13 @@ func TestCheapForgePollsEveryTwoSeconds(t *testing.T) {
 func TestCheapPollIntervalGrowsWithRepos(t *testing.T) {
 	t.Parallel()
 	var repos []config.Repo
-	for _, n := range []string{"baney75/a", "baney75/b", "baney75/c", "baney75/d", "baney75/e", "baney75/f"} {
+	for _, n := range []string{"example-org/a", "example-org/b", "example-org/c", "example-org/d", "example-org/e", "example-org/f"} {
 		repos = append(repos, runnerRepo(n))
 	}
 	r := newRig(t, repos...)
 	r.cheapBroker()
 	r.tick()
-	for i, g := range r.pollGaps("baney75/a", 30*time.Second) {
+	for i, g := range r.pollGaps("example-org/a", 30*time.Second) {
 		if g != 3*time.Second {
 			t.Fatalf("gap %d = %v, want 3s for 6 repos", i, g)
 		}
@@ -106,24 +106,24 @@ func TestCheapPollIntervalGrowsWithRepos(t *testing.T) {
 func TestCheapPollIntervalIgnoresDeniedAndRefusedRepos(t *testing.T) {
 	t.Parallel()
 	repos := []config.Repo{
-		runnerRepo("baney75/a"),
-		runnerRepo("baney75/b"),
-		runnerRepo("baney75/denied-1"),
-		runnerRepo("baney75/denied-2"),
-		runnerRepo("baney75/dead-1"),
-		runnerRepo("baney75/dead-2"),
-		runnerRepo("baney75/dead-3"),
-		runnerRepo("baney75/dead-4"),
+		runnerRepo("example-org/a"),
+		runnerRepo("example-org/b"),
+		runnerRepo("example-org/denied-1"),
+		runnerRepo("example-org/denied-2"),
+		runnerRepo("example-org/dead-1"),
+		runnerRepo("example-org/dead-2"),
+		runnerRepo("example-org/dead-3"),
+		runnerRepo("example-org/dead-4"),
 	}
 	r := newRig(t, repos...)
-	r.cfg.DenyRepos = []string{"baney75/denied-*"}
-	for _, dead := range []string{"baney75/dead-1", "baney75/dead-2", "baney75/dead-3", "baney75/dead-4"} {
+	r.cfg.DenyRepos = []string{"example-org/denied-*"}
+	for _, dead := range []string{"example-org/dead-1", "example-org/dead-2", "example-org/dead-3", "example-org/dead-4"} {
 		r.forge.SetErr(fakeforge.MCheckRepo, dead, core.ErrNotFound)
 	}
 	r.cheapBroker()
 	r.tick()
 	// Only 2 active repos -> 2s floor (not 8*500ms = 4s).
-	for i, g := range r.pollGaps("baney75/a", 20*time.Second) {
+	for i, g := range r.pollGaps("example-org/a", 20*time.Second) {
 		if g != 2*time.Second {
 			t.Fatalf("gap %d = %v, want 2s for 2 active repos (6 denied/refused)", i, g)
 		}
@@ -139,7 +139,7 @@ func TestOffersMarkCacheSafeJobsOnly(t *testing.T) {
 		w := r.addWorker("alpha", 8)
 		w.ex.SetCachesRepos(true)
 		r.forge.SetFile(repoSite, sha1, ciWorkflow, []byte("test\n"))
-		r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "baney75"}})
+		r.forge.SetCommits(repoSite, []core.Commit{{SHA: sha1, Ref: "main", Author: "example-org"}})
 		r.tick()
 		names := started(w.ex)
 		if len(names) != 1 {

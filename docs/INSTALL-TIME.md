@@ -20,11 +20,11 @@ is pulled there. A Mac with room pulls both.
 ## Before and after
 
 Seconds on GitHub's hosted runners. "Before" is the first instrumented run (e2e
-[45105286087](https://github.com/baney75/tentmaker/actions/runs/45105286087)), on the code
+[45105286087](https://github.com/Students-of-Local/tentmaker/actions/runs/45105286087)), on the code
 before any speedup; the 20 e2e runs before it, timed by job step, agree (setup medians: Linux
 15.5 s, Windows 13.5 s, macOS 78.5 s). "After" is two runs
-([45106122483](https://github.com/baney75/tentmaker/actions/runs/45106122483),
-[45106935775](https://github.com/baney75/tentmaker/actions/runs/45106935775)).
+([45106122483](https://github.com/Students-of-Local/tentmaker/actions/runs/45106122483),
+[45106935775](https://github.com/Students-of-Local/tentmaker/actions/runs/45106935775)).
 
 | OS | install before | install after | to green before | to green after |
 | --- | ---: | ---: | ---: | ---: |
@@ -83,9 +83,9 @@ credit, so it was not kept.
 
 | run | install | podman phase |
 | --- | ---: | ---: |
-| main 6b5d736 ([45198819642](https://github.com/baney75/tentmaker/actions/runs/45198819642)) | 14.5 | `podman.info` 11.0 |
-| this change ([45229352649](https://github.com/baney75/tentmaker/actions/runs/45229352649), attempt 1) | 8.8 | `podman.check` 2.6 |
-| this change ([45229352649](https://github.com/baney75/tentmaker/actions/runs/45229352649), attempt 2) | 12.4 | `podman.check` 6.8 |
+| main 6b5d736 ([45198819642](https://github.com/Students-of-Local/tentmaker/actions/runs/45198819642)) | 14.5 | `podman.info` 11.0 |
+| this change ([45229352649](https://github.com/Students-of-Local/tentmaker/actions/runs/45229352649), attempt 1) | 8.8 | `podman.check` 2.6 |
+| this change ([45229352649](https://github.com/Students-of-Local/tentmaker/actions/runs/45229352649), attempt 2) | 12.4 | `podman.check` 6.8 |
 
 ## Gate
 

@@ -262,7 +262,7 @@ func TestMetricsFormatAndValues(t *testing.T) {
 		{"tentmaker_jobs_running", nil, 2},
 		{"tentmaker_executor_ready", []string{"executor", "linux-podman"}, 1},
 		{"tentmaker_jobs_queued", []string{"repo", "Students-of-Local/tentmaker", "mode", "runner"}, 3},
-		{"tentmaker_jobs_queued", []string{"repo", "baney75/notes", "mode", "checks"}, 1},
+		{"tentmaker_jobs_queued", []string{"repo", "example-org/notes", "mode", "checks"}, 1},
 		{"tentmaker_broker_device_runners", []string{"worker", "laptop"}, 1},
 		{"tentmaker_forge_api_requests_total", []string{"forge", "github"}, 5120},
 		{"tentmaker_forge_api_billed_total", []string{"forge", "github"}, 820},
@@ -377,7 +377,7 @@ func TestPageSelfContained(t *testing.T) {
 		u := html.UnescapeString(m[1])
 		switch {
 		case u == "metrics", strings.HasPrefix(u, "data:image/svg+xml"),
-			strings.HasPrefix(u, "https://github.com/baney75/"), strings.HasPrefix(u, "https://github.com/Students-of-Local/"), strings.HasPrefix(u, "https://gitlab.com/baney75/"):
+			strings.HasPrefix(u, "https://github.com/example-org/"), strings.HasPrefix(u, "https://github.com/Students-of-Local/"), strings.HasPrefix(u, "https://gitlab.com/example-org/"):
 		default:
 			t.Errorf("page loads or links outside itself: %q", u)
 		}
@@ -419,7 +419,7 @@ func TestPageContent(t *testing.T) {
 		"nas", "Unreachable: no answer in 2s",
 		// Running jobs with forge links.
 		"https://github.com/Students-of-Local/tentmaker/actions/runs/19007", "running 3m",
-		"https://gitlab.com/baney75/notes/-/pipelines/77",
+		"https://gitlab.com/example-org/notes/-/pipelines/77",
 		// Queue, deduplicated, and quota.
 		"3 waiting", "4180 of 5000", "resets in 37m",
 		// Failures: lint on studio, e2e on laptop, the old one.

@@ -404,16 +404,16 @@ func TestParseRunURL(t *testing.T) {
 		id   int64
 		ok   bool
 	}{
-		"https://github.com/baney75/site/actions/runs/123":           {"baney75/site", 123, true},
-		"https://github.com/baney75/site/actions/runs/123/job/456":   {"baney75/site", 123, true},
+		"https://github.com/example-org/site/actions/runs/123":           {"example-org/site", 123, true},
+		"https://github.com/example-org/site/actions/runs/123/job/456":   {"example-org/site", 123, true},
 		"https://ghe.example.com/o/r/actions/runs/9/attempts/2?pr=1": {"o/r", 9, true},
-		" https://github.com/baney75/site/actions/runs/123/ ":        {"baney75/site", 123, true},
-		"https://github.com/baney75/site/pull/7":                     {"", 0, false},
+		" https://github.com/example-org/site/actions/runs/123/ ":        {"example-org/site", 123, true},
+		"https://github.com/example-org/site/pull/7":                     {"", 0, false},
 		"https://github.com/actions/runs/1":                          {"", 0, false},
 		"https://github.com/a/b/c/actions/runs/1":                    {"", 0, false},
-		"https://github.com/baney75/site/actions/runs/x":             {"", 0, false},
+		"https://github.com/example-org/site/actions/runs/x":             {"", 0, false},
 		"tm-alpha-1": {"", 0, false},
-		"ftp://github.com/baney75/site/actions/runs/1": {"", 0, false},
+		"ftp://github.com/example-org/site/actions/runs/1": {"", 0, false},
 	} {
 		repo, id, ok := ParseRunURL(in)
 		if repo != want.repo || id != want.id || ok != want.ok {

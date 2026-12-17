@@ -194,7 +194,7 @@ func TestPodnetMultiJobIsolation(t *testing.T) {
 
 	// Differing repos: fail closed to 404.
 	if err := h.svc.Grant(Binding{
-		Job: "tm-box-2", Repo: core.CacheRepo{Forge: "github", Repo: "baney75/other"},
+		Job: "tm-box-2", Repo: core.CacheRepo{Forge: "github", Repo: "example-org/other"},
 		Ref: BranchScope("main"), Default: BranchScope("main"), Access: Write, Store: h.store, Confirmed: true,
 	}); err != nil {
 		t.Fatal(err)

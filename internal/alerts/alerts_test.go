@@ -69,8 +69,8 @@ func (f *fakeTransport) posts() []posted {
 var t0 = time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 
 func rec(concl string, d time.Duration) runs.Record {
-	return runs.Record{ID: "tm-alpha-1", Forge: "github", Repo: "baney75/site", Workflow: "ci", Job: "test",
-		Device: "alpha", Ref: "main", SHA: "0123456789abcdef", RunURL: "https://github.com/baney75/site/actions/runs/9",
+	return runs.Record{ID: "tm-alpha-1", Forge: "github", Repo: "example-org/site", Workflow: "ci", Job: "test",
+		Device: "alpha", Ref: "main", SHA: "0123456789abcdef", RunURL: "https://github.com/example-org/site/actions/runs/9",
 		QueuedAt: t0.Add(-d - 30*time.Second), StartedAt: t0.Add(-d), EndedAt: t0, Conclusion: concl, FailedStep: "go test"}
 }
 
@@ -115,7 +115,7 @@ func TestFormats(t *testing.T) {
 
 	ct, b, h := Format(slackURL, OnFailure, r, t0)
 	var s map[string]string
-	if ct != "application/json" || json.Unmarshal(b, &s) != nil || !strings.HasPrefix(s["text"], "baney75/site ci / test failed") || h != nil {
+	if ct != "application/json" || json.Unmarshal(b, &s) != nil || !strings.HasPrefix(s["text"], "example-org/site ci / test failed") || h != nil {
 		t.Fatalf("slack %s %s %v", ct, b, h)
 	}
 	if strings.Contains(string(b), "ghp_") || !strings.Contains(s["text"], "1m15s") || !strings.Contains(s["text"], "tentmaker logs tm-alpha-1") {
@@ -129,14 +129,14 @@ func TestFormats(t *testing.T) {
 	}
 
 	ct, b, h = Format(ntfyURL, OnFailure, r, t0)
-	if !strings.HasPrefix(ct, "text/plain") || h["Title"] != "baney75/site ci / test failed" || h["Priority"] != "high" ||
+	if !strings.HasPrefix(ct, "text/plain") || h["Title"] != "example-org/site ci / test failed" || h["Priority"] != "high" ||
 		h["Click"] != r.RunURL || h["Tags"] != "x" || strings.Contains(string(b), "test failed") {
 		t.Fatalf("ntfy %s %q %v", ct, b, h)
 	}
 
 	_, b, _ = Format(otherURL, OnSlow, r, t0)
 	var g Generic
-	if err := json.Unmarshal(b, &g); err != nil || g.Event != OnSlow || g.Repo != "baney75/site" || g.DurationS != 75 ||
+	if err := json.Unmarshal(b, &g); err != nil || g.Event != OnSlow || g.Repo != "example-org/site" || g.DurationS != 75 ||
 		g.QueueS != 30 || g.ID != "tm-alpha-1" || strings.Contains(string(b), "ghp_") {
 		t.Fatalf("generic %s %v", b, err)
 	}
@@ -153,7 +153,7 @@ func TestFiresAndCooldown(t *testing.T) {
 	ft := &fakeTransport{}
 	c := &clock{t: t0}
 	n := newN(ft, c,
-		config.Alert{URLSecret: "slack-ci", On: "failure", Repos: []string{"baney75/*"}},
+		config.Alert{URLSecret: "slack-ci", On: "failure", Repos: []string{"example-org/*"}},
 		config.Alert{URL: ntfyURL, On: "recovered"},
 		config.Alert{URL: otherURL, On: "slow", MinDuration: config.Duration(10 * time.Minute)},
 		config.Alert{URL: otherURL, On: "failure", Repos: []string{"someone/else"}},

@@ -5,7 +5,7 @@ How fast Tentmaker runs real CI jobs next to GitHub's hosted runners, measured b
 [`benchmarks.json`](benchmarks.json) are written by `go run ./scripts/bench report`; don't edit
 them by hand.
 
-Source run: [bench run](https://github.com/baney75/tentmaker/actions/runs/45114305731), commit `a8568b7a8ebf`, 2026-11-23.
+Source run: [bench run](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731), commit `a8568b7a8ebf`, 2026-11-23.
 
 ## Hardware, honestly
 
@@ -16,11 +16,11 @@ VM). A real home or office machine is likely faster than this. Neither side is t
 
 | Workload | Device image | CPUs | CPU | Memory | Tentmaker | Budget |
 |---|---|---|---|---|---|---|
-| [cache](https://github.com/baney75/tentmaker/actions/runs/45114305731/job/137493494939) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 7763 64-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
-| [cross-build](https://github.com/baney75/tentmaker/actions/runs/45114305731/job/137493494986) | ubuntu26 20261116.202.1 | 4 | INTEL(R) XEON(R) PLATINUM 8573C | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
-| [docker](https://github.com/baney75/tentmaker/actions/runs/45114305731/job/137493495055) | ubuntu26 20261116.88.1 | 4 | Intel(R) Xeon(R) 6975P-C | 15 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
-| [go-test](https://github.com/baney75/tentmaker/actions/runs/45114305731/job/137493494987) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 7763 64-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
-| [node](https://github.com/baney75/tentmaker/actions/runs/45114305731/job/137493494815) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 9V74 80-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
+| [cache](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731/job/137493494939) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 7763 64-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
+| [cross-build](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731/job/137493494986) | ubuntu26 20261116.202.1 | 4 | INTEL(R) XEON(R) PLATINUM 8573C | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
+| [docker](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731/job/137493495055) | ubuntu26 20261116.88.1 | 4 | Intel(R) Xeon(R) 6975P-C | 15 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
+| [go-test](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731/job/137493494987) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 7763 64-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
+| [node](https://github.com/Students-of-Local/tentmaker/actions/runs/45114305731/job/137493494815) | ubuntu26 20261116.202.1 | 4 | AMD EPYC 9V74 80-Core Processor | 16 GiB | 0.0.1-scn.1 | `{"admit":true,"evict":false,"limit":{"cpus":4,"memory_bytes":8589934592},"profile":"boost","reasons":null,"slots":2}` |
 
 ## Job time
 
