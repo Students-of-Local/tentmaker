@@ -63,7 +63,7 @@ jqr -n --arg w "$WL" --arg os "${ImageOS:-}" --arg iv "${ImageVersion:-}" \
 
 BRS=()
 for rep in $(seq 1 "$REPS"); do BRS+=("$(branch "r$rep")"); done
-tm_repo_add "${BRS[@]}"
+tm_repo_add_fresh "${BRS[@]}"
 
 soft_note() { echo "::warning title=bench $WL::$*"; }
 ungated() { case " $UNGATED " in *" $WL "*) return 0 ;; *) return 1 ;; esac; }
