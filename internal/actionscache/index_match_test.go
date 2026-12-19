@@ -62,6 +62,17 @@ func TestMatchPriorities(t *testing.T) {
 	}
 }
 
+func TestLastEntrySecondPrefix(t *testing.T) {
+	var idx index
+	for i := range 2048 {
+		idx.Entries = append(idx.Entries, entry{ID: int64(i), Scope: "main", Version: "v", Key: fmt.Sprintf("go-%04d", i)})
+	}
+	prefixes := []string{"miss", "go-2047", "x", "y", "z", "a", "b", "c", "d", "e"}
+	if got := idx.match([]string{"main"}, "new", prefixes, "v"); got != &idx.Entries[2047] {
+		t.Fatalf("missed final entry, got %+v", got)
+	}
+}
+
 func TestMatchEquivalent(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	scopes := []string{"main", "dev", "other"}
@@ -115,6 +126,12 @@ func BenchmarkIndexMatch(b *testing.B) {
 			misses[i] = fmt.Sprintf("linux-amd64-go-1.%d-", 26+i)
 		}
 		hit := "linux-amd64-go-1.25-"
+		second := slices.Clone(misses)
+		last := len(idx.Entries) - 1
+		for idx.Entries[last].Scope != scopes[0] || idx.Entries[last].Version != version {
+			last--
+		}
+		second[1] = idx.Entries[last].Key
 		for _, tc := range []struct {
 			name, key string
 			restore   []string
@@ -123,6 +140,7 @@ func BenchmarkIndexMatch(b *testing.B) {
 			{"one", "new", []string{hit}},
 			{"three", "new", []string{misses[0], misses[1], hit}},
 			{"first", "new", append([]string{hit}, misses[1:]...)},
+			{"second", "new", second},
 			{"last", "new", append(misses[:9:9], hit)},
 			{"miss", "new", misses},
 		} {
@@ -139,6 +157,24 @@ func BenchmarkIndexMatch(b *testing.B) {
 					}
 				})
 			}
+		}
+	}
+}
+
+func TestFallbackBatchPrecedence(t *testing.T) {
+	idx := index{Entries: make([]entry, 600)}
+	for i := range idx.Entries {
+		idx.Entries[i] = entry{ID: int64(i), Key: "toolchain-2027-stable", Scope: "dev", Version: "v"}
+	}
+	idx.Entries[1].Key = "toolchain-2026-release"
+	idx.Entries[513].Key = "toolchain-2026-debug"
+	idx.Entries[590].Scope = "other"
+	idx.Entries[590].Key = "toolchain-2026-foreign"
+	for _, suffix := range []string{"toolchain-2026", "2026", "toolchain-2026-d", "x", ""} {
+		restore := []string{"a", "b", "c", suffix, "toolchain-2027"}
+		scopes := []string{"dev"}
+		if got, want := idx.match(scopes, "missing", restore, "v"), idx.matchPrior(scopes, "missing", restore, "v"); got != want {
+			t.Fatalf("prefix %s: got %v want %v", suffix, got, want)
 		}
 	}
 }

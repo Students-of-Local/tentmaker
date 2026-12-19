@@ -103,49 +103,24 @@ func (idx *index) match(scopes []string, key string, restore []string, version s
 		if e := idx.find(sc, key, version); e != nil {
 			return e
 		}
-		if len(restore) == 0 {
-			continue
-		}
-		// Keep the common first hit independent of how many fallbacks follow.
-		first := restore[0]
-		var best *entry
-		for i := range idx.Entries {
-			e := &idx.Entries[i]
-			if e.Scope != sc || e.Version != version || !strings.HasPrefix(e.Key, first) {
-				continue
-			}
-			if best == nil || newer(e, best) {
-				best = e
-			}
-		}
-		if best != nil {
-			return best
-		}
-		if len(restore) == 1 {
-			continue
-		}
-
-		// Scan the eligible entries once for all remaining prefixes. A match
-		// rules out lower priorities, but a newer entry can still win a tie.
-		prefixes := restore[1:]
-		for i := range idx.Entries {
-			e := &idx.Entries[i]
-			if e.Scope != sc || e.Version != version {
-				continue
-			}
-			for j, prefix := range prefixes {
-				if !strings.HasPrefix(e.Key, prefix) {
-					continue
-				}
-				if best == nil || j+1 < len(prefixes) || newer(e, best) {
+		// Search the first three choices separately. A late match for one
+		// should cost the same regardless of the number of fallback keys.
+		for _, prefix := range restore[:min(3, len(restore))] {
+			var best *entry
+			for i := range idx.Entries {
+				e := &idx.Entries[i]
+				if e.Scope == sc && e.Version == version && strings.HasPrefix(e.Key, prefix) && (best == nil || newer(e, best)) {
 					best = e
-					prefixes = prefixes[:j+1]
 				}
-				break
+			}
+			if best != nil {
+				return best
 			}
 		}
-		if best != nil {
-			return best
+		if len(restore) > 3 {
+			if best := idx.fallback(sc, version, restore[3:]); best != nil {
+				return best
+			}
 		}
 	}
 	return nil
@@ -154,4 +129,43 @@ func (idx *index) match(scopes []string, key string, restore []string, version s
 func newer(e, best *entry) bool {
 	order := e.Created.Compare(best.Created)
 	return order > 0 || (order == 0 && e.ID > best.ID)
+}
+
+// Work in bounded batches. Keep only entries from this scope and version.
+// Later batches can still improve the prefix priority or the timestamp.
+func (idx *index) fallback(scope, version string, prefixes []string) *entry {
+	var best *entry
+	var eligible [256]*entry
+	for start := 0; start < len(idx.Entries); start += len(eligible) {
+		n := 0
+		for i := start; i < min(start+len(eligible), len(idx.Entries)); i++ {
+			e := &idx.Entries[i]
+			if e.Scope == scope && e.Version == version {
+				eligible[n] = e
+				n++
+			}
+		}
+		for j, prefix := range prefixes {
+			var hit *entry
+			for _, e := range eligible[:n] {
+				// Restore keys often share a long platform or toolchain prefix.
+				// Reject a different ending before comparing the full key.
+				size := len(prefix)
+				if len(e.Key) < size || (size >= 8 && e.Key[size-4:size] != prefix[size-4:]) {
+					continue
+				}
+				if strings.HasPrefix(e.Key, prefix) && (hit == nil || newer(e, hit)) {
+					hit = e
+				}
+			}
+			if hit != nil {
+				if best == nil || j+1 < len(prefixes) || newer(hit, best) {
+					best = hit
+				}
+				prefixes = prefixes[:j+1]
+				break
+			}
+		}
+	}
+	return best
 }
