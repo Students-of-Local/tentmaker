@@ -1350,8 +1350,9 @@ func TestIdleOfferCoverage(t *testing.T) {
 	}{
 		{"two local offers behind peers", []int{0, 1, 2, 3}, []int{0, 1}},
 		{"disappeared offers still cover demand", []int{0, 1}, nil},
-		{"one local offer disappeared", []int{0, 1, 2}, []int{0}},
-		{"different labels stay separate", []int{4, 0, 2, 3}, []int{0, 3}},
+		// Offer 2 stays covered. The remaining idle runner covers job 0.
+		{"one local offer disappeared", []int{0, 1, 2}, []int{1}},
+		{"different labels stay separate", []int{4, 0, 2, 3}, []int{0}},
 		{"more demand than idle runners", []int{2, 3, 0}, []int{0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1381,6 +1382,13 @@ func TestIdleOfferCoverage(t *testing.T) {
 			for i, g := range picks {
 				if g.Job.ID != jobs[tc.want[i]].ID {
 					t.Fatalf("reservation %d = %d, want %d", i, g.Job.ID, jobs[tc.want[i]].ID)
+				}
+			}
+			if tc.name == "different labels stay separate" {
+				req.Device, req.Labels = "alpha", WorkerLabels("alpha", nil)
+				more := b.pickLocked(req, nil, t0)
+				if len(more) != 1 || more[0].Job.ID != jobs[4].ID {
+					t.Fatal("lost the device-specific job")
 				}
 			}
 		})
