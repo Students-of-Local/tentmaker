@@ -611,6 +611,7 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 		}
 		sort.Slice(idle, func(i, k int) bool { return idle[i].Granted.Before(idle[k].Granted) })
 		used := make([]bool, len(idle))
+		var unmatched []core.Job
 		for _, j := range r.queued {
 			if lend != nil {
 				if b.lendJobRefusalLocked(r, j, *lend, now) != "" {
@@ -623,17 +624,27 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 			if reserved[j.ID] {
 				continue
 			}
-			// An idle runner whose labels cover the job will be handed it
-			// (or an equivalent one): the job is served already.
-			covered := false
+			// Prefer each idle or pending runner's own offer. Otherwise
+			// an earlier job held by a peer can consume its coverage, and
+			// renewing our own claim registers a duplicate runner.
 			for i, g := range idle {
-				if !used[i] && subset(j.Labels, g.Labels) {
-					used[i], covered = true, true
+				if !used[i] && g.Job.ID == j.ID && subset(j.Labels, g.Labels) {
+					used[i], reserved[j.ID] = true, true
 					break
 				}
 			}
-			if covered {
-				continue
+			if !reserved[j.ID] {
+				unmatched = append(unmatched, j)
+			}
+		}
+	nextJob:
+		for _, j := range unmatched {
+			// A runner whose offer vanished can still take a compatible job.
+			for i, g := range idle {
+				if !used[i] && subset(j.Labels, g.Labels) {
+					used[i] = true
+					continue nextJob
+				}
 			}
 			p, labels, ok := MatchJob(j.Labels, req.Labels, req.Platforms)
 			if !ok || keptRepo(req, r.forge, r.cfg.Name) {

@@ -1297,3 +1297,100 @@ func TestBusyRunnerReservationOnStaleQueue(t *testing.T) {
 		})
 	}
 }
+
+// One broker owns the first job. The other has already claimed the second
+// and would be allowed to renew its own claim, even for another device.
+func TestIdleOfferBehindPeerClaim(t *testing.T) {
+	for _, state := range []string{"pending", "idle"} {
+		t.Run(state, func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp))
+			c := &claimer{}
+			b := r.broker
+			b.o.Claimer = c
+			first, second := r.addJob(repoApp), r.addJob(repoApp)
+			r.tick()
+			if !c.Claim(bg, first, "peer", time.Minute) {
+				t.Fatal("peer did not claim the first job")
+			}
+			req := core.WorkRequest{Device: "alpha", Free: 2, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+			b.mu.Lock()
+			picks := b.pickLocked(req, nil, t0)
+			b.mu.Unlock()
+			if len(picks) != 2 || picks[1].Job.ID != second.ID {
+				t.Fatal("expected two reservations in queue order")
+			}
+			if _, ok := b.realize(bg, req, picks[0], t0); ok {
+				t.Fatal("first job belongs to the peer")
+			}
+			if state == "idle" {
+				if _, ok := b.realize(bg, req, picks[1], t0); !ok {
+					t.Fatal("second registration failed")
+				}
+			}
+			before := r.forge.Calls(fakeforge.MGrant)
+			req.Device, req.Labels = "beta", WorkerLabels("beta", nil)
+			if resp, err := b.Work(bg, req); err != nil || len(resp.Offers) != 0 || r.forge.Calls(fakeforge.MGrant) != before {
+				t.Fatalf("duplicate registration: %d new calls, %d offers, err %v", r.forge.Calls(fakeforge.MGrant)-before, len(resp.Offers), err)
+			}
+			third := r.addJob(repoApp)
+			b.repoLocked(first.Forge, first.Repo).queued = []core.Job{first, second, third}
+			resp, err := b.Work(bg, req)
+			if err != nil || len(resp.Offers) != 1 || resp.Offers[0].Job.ID != third.ID || r.forge.Calls(fakeforge.MGrant) != before+1 {
+				t.Fatalf("expected one new runner for the third job, got %d offers, err %v", len(resp.Offers), err)
+			}
+		})
+	}
+}
+
+func TestIdleOfferCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		queue []int
+		want  []int
+	}{
+		{"two local offers behind peers", []int{0, 1, 2, 3}, []int{0, 1}},
+		{"disappeared offers still cover demand", []int{0, 1}, nil},
+		// Offer 2 stays covered. The remaining idle runner covers job 0.
+		{"one local offer disappeared", []int{0, 1, 2}, []int{1}},
+		{"different labels stay separate", []int{4, 0, 2, 3}, []int{0}},
+		{"more demand than idle runners", []int{2, 3, 0}, []int{0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, runnerRepo(repoApp))
+			jobs := []core.Job{r.addJob(repoApp), r.addJob(repoApp), r.addJob(repoApp), r.addJob(repoApp), r.addJob(repoApp)}
+			jobs[1].Labels = []string{"LINUX", "self-hosted", "Tentmaker"}
+			jobs[4].Labels = append(jobs[4].Labels, "tm-alpha")
+			r.tick()
+			b := r.broker
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			repo := b.repoLocked("github", repoApp)
+			req := core.WorkRequest{Device: "alpha", Free: 4, Labels: WorkerLabels("alpha", nil), Platforms: []core.Platform{linuxX64}}
+			repo.queued = jobs[2:4]
+			if got := b.pickLocked(req, nil, t0); len(got) != 2 {
+				t.Fatalf("got %d initial reservations", len(got))
+			}
+			repo.queued = nil
+			for _, i := range tc.queue {
+				repo.queued = append(repo.queued, jobs[i])
+			}
+			req.Device, req.Labels = "beta", WorkerLabels("beta", nil)
+			picks := b.pickLocked(req, nil, t0)
+			if len(picks) != len(tc.want) {
+				t.Fatalf("got %d reservations, want %v", len(picks), tc.want)
+			}
+			for i, g := range picks {
+				if g.Job.ID != jobs[tc.want[i]].ID {
+					t.Fatalf("reservation %d = %d, want %d", i, g.Job.ID, jobs[tc.want[i]].ID)
+				}
+			}
+			if tc.name == "different labels stay separate" {
+				req.Device, req.Labels = "alpha", WorkerLabels("alpha", nil)
+				more := b.pickLocked(req, nil, t0)
+				if len(more) != 1 || more[0].Job.ID != jobs[4].ID {
+					t.Fatal("lost the device-specific job")
+				}
+			}
+		})
+	}
+}
