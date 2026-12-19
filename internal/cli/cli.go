@@ -304,7 +304,7 @@ var commands map[string]command
 func init() {
 	commands = map[string]command{
 		"setup":        {usageSetup, (*app).cmdSetup},
-		"status":       {"tentmaker status [--json] [--watch]", (*app).cmdStatus},
+		"status":       {"tentmaker status [--json [--lite]] [--watch]", (*app).cmdStatus},
 		"pool":         {"tentmaker pool [--json]", (*app).cmdPool},
 		"budget":       {usageBudget, (*app).cmdBudget},
 		"config":       {usageConfig, (*app).cmdConfig},

@@ -49,7 +49,7 @@ func List() ([]Skill, error) {
 	return out, nil
 }
 
-// Install writes the selected skills (or all bundled skills when names is
+// Install writes the selected skills (or the default set when names is
 // empty) into destDir/<name>/SKILL.md using atomic writes, returning the
 // written file paths.
 func Install(destDir string, names []string) ([]string, error) {
@@ -63,7 +63,11 @@ func Install(destDir string, names []string) ([]string, error) {
 	}
 	var chosen []Skill
 	if len(names) == 0 {
-		chosen = all
+		for _, s := range all {
+			if s.Name != "tentmaker-lite" {
+				chosen = append(chosen, s)
+			}
+		}
 	} else {
 		seen := map[string]bool{}
 		for _, n := range names {

@@ -15,7 +15,7 @@ const usageSkills = `tentmaker skills list [--json]
 tentmaker skills install [--agent claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--skill NAME]... [--json]
 
 List or install Tentmaker's bundled agent skills (tentmaker, tentmaker-ci,
-cut-bs-tests, great-prs) offline from this binary. Needs no root.`
+cut-bs-tests, great-prs, and the opt-in tentmaker-lite) offline from this binary. Needs no root.`
 
 func (a *app) cmdSkills(args []string) (any, error) {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
