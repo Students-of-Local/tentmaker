@@ -592,6 +592,7 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 			continue
 		}
 		var idle []*grantRec
+		offered := map[int64]bool{}
 		reserved := map[int64]bool{}
 		for _, g := range b.grants {
 			if g.Kind != core.KindRunner || g.Forge != r.forge || g.Repo != r.cfg.Name {
@@ -607,10 +608,12 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 			}
 			if !g.Busy && !g.Ended && !g.Settled {
 				idle = append(idle, g)
+				offered[g.Job.ID] = true
 			}
 		}
 		sort.Slice(idle, func(i, k int) bool { return idle[i].Granted.Before(idle[k].Granted) })
 		used := make([]bool, len(idle))
+		var interchangeable []core.Job
 		for _, j := range r.queued {
 			if lend != nil {
 				if b.lendJobRefusalLocked(r, j, *lend, now) != "" {
@@ -633,7 +636,22 @@ func (b *Broker) pickAllLocked(req core.WorkRequest, lend *core.Lend, now time.T
 				}
 			}
 			if covered {
+				if !offered[j.ID] {
+					interchangeable = append(interchangeable, j)
+				}
 				continue
+			}
+			// A peer can hold the earlier job's claim while we hold this
+			// one. Renewing ours would register a duplicate. Keep the same
+			// label coverage but request the earlier job from the mesh.
+			if offered[j.ID] {
+				for i, earlier := range interchangeable {
+					if subset(earlier.Labels, j.Labels) && subset(j.Labels, earlier.Labels) {
+						j = earlier
+						interchangeable = append(interchangeable[:i], interchangeable[i+1:]...)
+						break
+					}
+				}
 			}
 			p, labels, ok := MatchJob(j.Labels, req.Labels, req.Platforms)
 			if !ok || keptRepo(req, r.forge, r.cfg.Name) {
