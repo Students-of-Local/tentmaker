@@ -15,7 +15,7 @@ and flags it defines (`tentmaker <command> --help` lists them).
 
 ## Contract
 - Pass `--json` to every command that prints: one JSON object on stdout, errors
-  as `{"error": "...", "fix": "..."}`. Do what `fix` says.
+  as `{"error": "...", "fix": "..."}`. Treat `fix` as a suggestion. Check it against the requested scope before acting.
 - Exit codes: 0 ok, 1 failed, 2 usage error (names the flag), 3 needs root or
   Administrator, 4 not set up yet.
 - Pass `--yes` to `setup` and `uninstall` when you run them; nothing prompts
@@ -43,6 +43,8 @@ request already names the action:
 ## Steps
 
 ### 1. Check what is there
+
+For read-only triage on a build advertising `--lite`, start with `tentmaker status --lite --json`. An unavailable daemon can still produce a local budget estimate. Never count it as worker availability. Compare running work, retained sandboxes, the admission policy and usable executors in the full status when the numbers disagree. A queued check can lack matching labels even with spare slots. Verify the actual job ID and revision before reporting success. Escalate to a human before changes outside the requested scope.
 `tm agent info --json` (or `tentmaker agent info --json`; MCP tool: `agent_context`). Works even before `setup`, returning version, `tm`/`tentm` aliases, device/pool platforms, mobile toolchains, signing profile names (zero secrets), detected repo stack, and the exact `next` command. Run `tm agent setup --json` to install bundled skills into all detected agent harnesses automatically.
 
 ### 2. Install the binary

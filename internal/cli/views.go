@@ -112,9 +112,13 @@ func (a *app) localStatus(ctx context.Context, cfg config.Config, why error) dae
 
 func (a *app) cmdStatus(args []string) (any, error) {
 	f := a.flags("status", commands["status"].usage)
+	lite := f.Bool("lite", false, "return a bounded status snapshot with --json")
 	watch := f.Bool("watch", false, "refresh every 2 s")
 	if _, err := a.parse(f, args); err != nil {
 		return nil, err
+	}
+	if *lite && !a.json {
+		return nil, usage("run tentmaker status --lite --json", "--lite requires --json")
 	}
 	if *watch && a.json {
 		return nil, usage("drop --watch, or drop --json", "--watch prints a live view; --json prints one object")
@@ -122,6 +126,9 @@ func (a *app) cmdStatus(args []string) (any, error) {
 	st, err := a.statusData(a.ctx)
 	if err != nil {
 		return nil, err
+	}
+	if *lite {
+		return summarizeStatus(st, a.env.Now()), nil
 	}
 	if !*watch {
 		a.printStatus(a.env.Stdout, st)

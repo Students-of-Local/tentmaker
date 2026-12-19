@@ -22,7 +22,7 @@ never from a flag or an environment variable.
 ```
 tentmaker                         Status if set up; otherwise a three-line hint to run setup.
 tentmaker setup [flags]           Install and configure this device (wizard on a TTY).
-tentmaker status [--json] [--watch]
+tentmaker status [--json [--lite]] [--watch]
 tentmaker pool [--json]           Every device in the pool (mesh).
 tentmaker budget [--json]         Show the budget and the current decision with reasons.
 tentmaker budget set [--memory S] [--boost-memory S] [--cpus N] [--boost-cpus N]
@@ -86,7 +86,7 @@ tentmaker agent info [--path DIR] [--json]
                                   Single-call orientation snapshot for coding agents (works before setup).
 tentmaker agent setup [--agent auto|claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--json]
                                   Auto-detect agent harnesses, install bundled skills offline, and print MCP commands.
-tentmaker skills list [--json]    List bundled agent skills (tentmaker, tentmaker-ci, cut-bs-tests, great-prs).
+tentmaker skills list [--json]    List bundled agent skills including the opt-in tentmaker-lite.
 tentmaker skills install [--agent claude|gemini|codex|cursor|opencode|all] [--dir DIR] [--skill NAME]... [--json]
                                   Install bundled agent skills offline from this binary.
 tentmaker version [--json]        --json prints {"version": "X", "os": "...", "arch": "...", "channel": "..."}.
@@ -165,6 +165,8 @@ that ran the job, and read this device's history when the service is not running
   device's name: debug only reaches this device, never over the mesh.
 
 ## status
+
+`tentmaker status --lite --json` projects the same read-only snapshot. It excludes job names, device names, logs and suggestions. Only `reported` exposes positive free slots. Treat all other states as holds. A local fallback has `worker_observed=false`, so zero running is unknown. Ticks older than one minute or in the future report stale. Neither a free slot nor a successful status read guarantees placement or a passing job. Install the small guide only with an explicit `--skill tentmaker-lite`.
 
 `tentmaker status --json` prints the daemon's view: version, device, the budget decision and
 why, power, pause, worker and broker state, mesh, warnings and problems. When the service is

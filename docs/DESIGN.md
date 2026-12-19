@@ -79,7 +79,7 @@ internal/httpsafe/        redirect policy that keeps credential headers on their
 internal/binsafe/         checks that only root (SYSTEM and Administrators) can change a binary
 internal/mcp/             stdio MCP server for agents
 internal/cli/             commands
-skills/                   embedded agent skills (tentmaker, tentmaker-ci, cut-bs-tests, great-prs)
+skills/                   embedded agent skills (tentmaker, tentmaker-ci, cut-bs-tests, great-prs and opt-in tentmaker-lite)
 scripts/install.sh        Linux and macOS installer
 scripts/install.ps1       Windows installer
 ```
@@ -2063,3 +2063,7 @@ section is rewritten.
   `TENTMAKER_UPDATE_EVERY` (a Go duration, at least 10 s) replaces the 6 h auto-update interval.
   A build with `-tags tentmaker_badstart` has a daemon that exits right after the update guard,
   for the upgrade scenario's rollback test. test/scenarios uses all three.
+
+### Small status projection
+
+The CLI may project the existing status snapshot with `status --lite --json`. The projection makes no new probes, publishes no identities or free text and grants no slots. Preserve the worker's reported free count only under a fresh, healthy, internally consistent observation. Default skill installation excludes the opt-in Lite guide.
