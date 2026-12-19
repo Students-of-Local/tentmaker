@@ -45,7 +45,7 @@ request already names the action:
 ### 1. Check what is there
 
 For read-only triage on a build advertising `--lite`, start with `tentmaker status --lite --json`. An unavailable daemon can still produce a local budget estimate. Never count it as worker availability. Compare running work, retained sandboxes, the admission policy and usable executors in the full status when the numbers disagree. A queued check can lack matching labels even with spare slots. Verify the actual job ID and revision before reporting success. Escalate to a human before changes outside the requested scope.
-`tm agent info --json` (or `tentmaker agent info --json`; MCP tool: `agent_context`). Works even before `setup`, returning version, `tm`/`tentm` aliases, device/pool platforms, mobile toolchains, signing profile names (zero secrets), detected repo stack, and the exact `next` command. Run `tm agent setup --json` to install bundled skills into all detected agent harnesses automatically.
+`tm agent info --json` (or `tentmaker agent info --json`; MCP tool: `agent_context`). Works even before `setup`, returning version, `tm`/`tentm` aliases, device/pool platforms, mobile toolchains, signing profile names (zero secrets), detected repo stack, and the exact `next` command. Stop here for a read-only check. Only run `tm agent setup --json` when asked to install skills in all detected harnesses.
 
 ### 2. Install the binary
 ```sh

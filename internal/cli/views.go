@@ -125,7 +125,12 @@ func (a *app) cmdStatus(args []string) (any, error) {
 	}
 	st, err := a.statusData(a.ctx)
 	if err != nil && *lite {
-		return nil, fail("inspect status locally", "worker status unavailable")
+		code := ExitFailed
+		var ce *cliError
+		if errors.As(err, &ce) {
+			code = ce.code
+		}
+		return nil, &cliError{code: code, msg: "worker status unavailable", fix: "inspect status locally"}
 	}
 	if err != nil {
 		return nil, err

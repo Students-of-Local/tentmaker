@@ -64,11 +64,12 @@ func summarizeStatus(st daemon.Status, now time.Time) liteStatus {
 		if !healthy {
 			return s
 		}
-		room := 0
+		room, unmatched := 0, s.Running+s.Kept
 		for _, e := range w.Executors {
-			if e.MaxSlots < 0 || e.InUse < 0 || e.BootFailures < 0 || (e.MaxSlots > 0 && e.InUse > e.MaxSlots) || e.Closed || len(e.Stuck) > 0 || e.LastError != "" {
+			if e.InUse > unmatched || e.MaxSlots < 0 || e.InUse < 0 || e.BootFailures < 0 || (e.MaxSlots > 0 && e.InUse > e.MaxSlots) || e.Closed || len(e.Stuck) > 0 || e.LastError != "" {
 				return s
 			}
+			unmatched -= e.InUse
 			if !e.Ready || e.RetryAt.After(now) {
 				continue
 			}
@@ -78,7 +79,7 @@ func summarizeStatus(st daemon.Status, now time.Time) liteStatus {
 				room += min(slots.Free-room, e.MaxSlots-e.InUse)
 			}
 		}
-		if room >= slots.Free {
+		if unmatched == 0 && room >= slots.Free {
 			s.State = "reported"
 			s.Free = slots.Free
 		}

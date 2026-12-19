@@ -31,6 +31,13 @@ func TestSmallWorkerStatus(t *testing.T) {
 		{"inspect", func(s *daemon.Status) {
 			s.Worker.Executors = append(s.Worker.Executors, dispatch.ExecutorStatus{Ready: true, InUse: 2, MaxSlots: 1})
 		}},
+		{"inspect", func(s *daemon.Status) {
+			s.Worker.Executors[0] = dispatch.ExecutorStatus{Ready: true, MaxSlots: 4, InUse: 3}
+		}},
+		{"inspect", func(s *daemon.Status) { s.Worker.Executors[0].InUse = 0 }},
+		{"inspect", func(s *daemon.Status) {
+			s.Worker.Executors = append(s.Worker.Executors, dispatch.ExecutorStatus{Ready: true, InUse: 1})
+		}},
 		{"full", func(s *daemon.Status) { s.Worker.Slots.Used = 3; s.Worker.Slots.Free = 0 }},
 		{"no_capacity", func(s *daemon.Status) { s.Worker.Slots.Free = 0 }},
 		{"unavailable", func(s *daemon.Status) { s.Service = "not running" }},
@@ -65,6 +72,9 @@ func TestSmallWorkerStatus(t *testing.T) {
 			t.Fatalf("unexpected projection: %s", data)
 		}
 		if got.State == "reported" {
+			if string(data) != `{"state":"reported","free":1,"running":0,"kept":1,"problems":0,"warnings":0,"worker_observed":true}` {
+				t.Fatalf("unexpected wire format %s", data)
+			}
 			full, _ := json.Marshal(s)
 			if len(data) >= len(full) {
 				t.Fatal("status did not shrink")
@@ -76,6 +86,9 @@ func TestSmallWorkerStatus(t *testing.T) {
 
 func TestLiteStatusAndExplicitSkill(t *testing.T) {
 	f := newFixture(t)
+	if code := f.run("", "status", "--lite", "--json"); code != ExitNotSetUp || strings.Contains(f.stdout.String(), "sudo") {
+		t.Fatalf("unconfigured %d %s", code, f.stdout.String())
+	}
 	f.setUp("--repo", "a/b")
 	for _, args := range [][]string{{"status", "--lite"}, {"status", "--lite", "--json", "--watch"}} {
 		if code := f.run("", args...); code != ExitUsage {
