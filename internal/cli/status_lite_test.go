@@ -20,6 +20,17 @@ func TestSmallWorkerStatus(t *testing.T) {
 		change func(*daemon.Status)
 	}{
 		{"reported", func(*daemon.Status) {}},
+		{"reported", func(s *daemon.Status) { s.Worker.LastTick = now.Add(-time.Minute) }},
+		{"inspect", func(s *daemon.Status) { s.Worker.Sources = nil }},
+		{"inspect", func(s *daemon.Status) { s.Worker.Sources[0].Healthy = false }},
+		{"inspect", func(s *daemon.Status) { s.Worker.Sources[0].Quarantined = true }},
+		{"inspect", func(s *daemon.Status) { s.Worker.Sources[0].Failures = 1 }},
+		{"inspect", func(s *daemon.Status) {
+			s.Worker.Executors = append(s.Worker.Executors, dispatch.ExecutorStatus{InUse: 2, MaxSlots: 1})
+		}},
+		{"inspect", func(s *daemon.Status) {
+			s.Worker.Executors = append(s.Worker.Executors, dispatch.ExecutorStatus{Ready: true, InUse: 2, MaxSlots: 1})
+		}},
 		{"full", func(s *daemon.Status) { s.Worker.Slots.Used = 3; s.Worker.Slots.Free = 0 }},
 		{"no_capacity", func(s *daemon.Status) { s.Worker.Slots.Free = 0 }},
 		{"unavailable", func(s *daemon.Status) { s.Service = "not running" }},
@@ -37,11 +48,15 @@ func TestSmallWorkerStatus(t *testing.T) {
 	} {
 		d := core.Decision{Admit: true, Slots: 3}
 		w := &dispatch.WorkerStatus{Decision: d, LastTick: now, Slots: dispatch.SlotStatus{Total: 3, Used: 1, Free: 1},
+			Sources:   []dispatch.SourceStatus{{Healthy: true, LastOK: now}},
 			Executors: []dispatch.ExecutorStatus{{Ready: true, MaxSlots: 2, InUse: 1}},
 			Kept:      []dispatch.KeptJob{{Name: "secret build"}}}
 		s := daemon.Status{Device: strings.Repeat("secret", 100), Worker: w, Service: "running", Decision: d}
 		tc.change(&s)
 		got := summarizeStatus(s, now)
+		if got.Observed != (s.Worker != nil && s.Service == "running") || (got.Observed && got.Kept != 1) {
+			t.Fatalf("lost observations: %+v", got)
+		}
 		if got.State != tc.state || (got.Free == 1) != (tc.state == "reported") || got.Free > 1 {
 			t.Errorf("want %s got %+v", tc.state, got)
 		}

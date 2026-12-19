@@ -39,7 +39,7 @@ func summarizeStatus(st daemon.Status, now time.Time) liteStatus {
 		s.State = "inspect"
 	case w.LastTick.IsZero() || w.LastTick.After(now) || now.Sub(w.LastTick) > time.Minute:
 		s.State = "stale"
-	case slots.Total < 0 || slots.Used < s.Running+s.Kept || slots.Free < 0 ||
+	case w.PendingReports < 0 || slots.Total < 0 || slots.Used < s.Running+s.Kept || slots.Free < 0 ||
 		slots.Total != st.Decision.Slots || slots.Total != w.Decision.Slots || slots.Free > slots.Total-slots.Used:
 		s.State = "inconsistent"
 	case slots.Total > 0 && slots.Used == slots.Total:
@@ -52,20 +52,30 @@ func summarizeStatus(st daemon.Status, now time.Time) liteStatus {
 		// Free can be smaller than total minus used. Executor limits and
 		// temporary holds also constrain it. Never manufacture free slots.
 		s.State = "inspect"
-		room := 0
-		for _, e := range w.Executors {
-			if e.MaxSlots < 0 || e.InUse < 0 || e.Closed || len(e.Stuck) > 0 || e.LastError != "" {
+		healthy := false
+		for _, source := range w.Sources {
+			if source.Failures < 0 {
 				return s
 			}
-			if !e.Ready {
+			if source.Healthy && !source.Quarantined && source.Failures == 0 && source.LastError == "" && !source.LastOK.IsZero() && !source.LastOK.After(now) {
+				healthy = true
+			}
+		}
+		if !healthy {
+			return s
+		}
+		room := 0
+		for _, e := range w.Executors {
+			if e.MaxSlots < 0 || e.InUse < 0 || e.BootFailures < 0 || (e.MaxSlots > 0 && e.InUse > e.MaxSlots) || e.Closed || len(e.Stuck) > 0 || e.LastError != "" {
+				return s
+			}
+			if !e.Ready || e.RetryAt.After(now) {
 				continue
 			}
 			if e.MaxSlots == 0 {
 				room = slots.Free
-			} else if e.InUse <= e.MaxSlots {
-				room += min(slots.Free-room, e.MaxSlots-e.InUse)
 			} else {
-				return s
+				room += min(slots.Free-room, e.MaxSlots-e.InUse)
 			}
 		}
 		if room >= slots.Free {

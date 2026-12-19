@@ -124,6 +124,9 @@ func (a *app) cmdStatus(args []string) (any, error) {
 		return nil, usage("drop --watch, or drop --json", "--watch prints a live view; --json prints one object")
 	}
 	st, err := a.statusData(a.ctx)
+	if err != nil && *lite {
+		return nil, fail("inspect status locally", "worker status unavailable")
+	}
 	if err != nil {
 		return nil, err
 	}
