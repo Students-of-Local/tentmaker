@@ -39,6 +39,15 @@ func TestCompare(t *testing.T) {
 	for _, pair := range [][2]string{{"linux", "windows"}, {"cold", "warm"}, {"test", "build"}, {"5,45", ",45"}, {"5,45", "0,0"}, {"5,45", "-1,3"}, {"5,45", "3,NaN"}, {"5,45", "5"}, {"5,45", "18446744073709551615,2"}, {"success", "unknown"}} {
 		check(plan+base+strings.Replace(fast, pair[0], pair[1], 1), 2, "")
 	}
+	second := strings.NewReplacer("one", "two", "b1", "b2", "t1", "t2", "cold", "warm", "5,45", "2,10")
+	both := check(plan+base+fast+second.Replace(plan+base+fast), 0, `"Faster":2`)
+	for _, want := range []string{`"test/linux/cold":{"Pairs":1`, `"test/linux/warm":{"Pairs":1`, `"TentmakerP95MS":{"Queue":2,"Run":10,"Total":12}`} {
+		if !strings.Contains(both, want) {
+			t.Fatal(both)
+		}
+	}
+	check(plan+base+fast+second.Replace(plan+base), 1, "two tentmaker missing")
+	check(plan+base+fast+second.Replace(plan+base+strings.Replace(fast, "success", "failed", 1)), 1, "two tentmaker failed")
 	other := strings.NewReplacer("one", "two", "b1", "b2")
 	check(plan+base+fast+other.Replace(plan+base+fast), 2, "duplicate")
 	retry := strings.NewReplacer("t1", "t2", "success", "failed").Replace(fast)
