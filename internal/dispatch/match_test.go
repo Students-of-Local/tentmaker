@@ -76,11 +76,11 @@ func TestDenied(t *testing.T) {
 	t.Parallel()
 	pats := []string{"evil/*", "Example-Org/Secret"}
 	for repo, want := range map[string]bool{
-		"evil/thing":     true,
-		"EVIL/x":         true,
+		"evil/thing":         true,
+		"EVIL/x":             true,
 		"example-org/secret": true,
 		"example-org/app":    false,
-		"notevil/x":      false,
+		"notevil/x":          false,
 	} {
 		if got := Denied(repo, pats); got != want {
 			t.Errorf("Denied(%s) = %v", repo, got)

@@ -48,10 +48,10 @@ func TestDefaultPaths(t *testing.T) {
 func TestSanitizeDevice(t *testing.T) {
 	for in, want := range map[string]string{
 		"Alices-MacBook-Pro.local": "alices-macbook-pro",
-		"GIGA_PC":                    "giga-pc",
-		"--":                         "device",
-		"box":                        "box",
-		strings.Repeat("a", 60):      strings.Repeat("a", 40),
+		"GIGA_PC":                  "giga-pc",
+		"--":                       "device",
+		"box":                      "box",
+		strings.Repeat("a", 60):    strings.Repeat("a", 40),
 	} {
 		if got := SanitizeDevice(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
