@@ -103,21 +103,55 @@ func (idx *index) match(scopes []string, key string, restore []string, version s
 		if e := idx.find(sc, key, version); e != nil {
 			return e
 		}
-		for _, rk := range restore {
-			var best *entry
-			for i := range idx.Entries {
-				e := &idx.Entries[i]
-				if e.Scope != sc || e.Version != version || !strings.HasPrefix(e.Key, rk) {
+		if len(restore) == 0 {
+			continue
+		}
+		// Keep the common first hit independent of how many fallbacks follow.
+		first := restore[0]
+		var best *entry
+		for i := range idx.Entries {
+			e := &idx.Entries[i]
+			if e.Scope != sc || e.Version != version || !strings.HasPrefix(e.Key, first) {
+				continue
+			}
+			if best == nil || newer(e, best) {
+				best = e
+			}
+		}
+		if best != nil {
+			return best
+		}
+		if len(restore) == 1 {
+			continue
+		}
+
+		// Scan the eligible entries once for all remaining prefixes. A match
+		// rules out lower priorities, but a newer entry can still win a tie.
+		prefixes := restore[1:]
+		for i := range idx.Entries {
+			e := &idx.Entries[i]
+			if e.Scope != sc || e.Version != version {
+				continue
+			}
+			for j, prefix := range prefixes {
+				if !strings.HasPrefix(e.Key, prefix) {
 					continue
 				}
-				if best == nil || e.Created.After(best.Created) || (e.Created.Equal(best.Created) && e.ID > best.ID) {
+				if best == nil || j+1 < len(prefixes) || newer(e, best) {
 					best = e
+					prefixes = prefixes[:j+1]
 				}
+				break
 			}
-			if best != nil {
-				return best
-			}
+		}
+		if best != nil {
+			return best
 		}
 	}
 	return nil
+}
+
+func newer(e, best *entry) bool {
+	order := e.Created.Compare(best.Created)
+	return order > 0 || (order == 0 && e.ID > best.ID)
 }
