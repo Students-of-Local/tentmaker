@@ -1063,7 +1063,9 @@ func (w *Worker) capacityLocked(e *execInfo) int {
 }
 
 func (w *Worker) freeLocked(d core.Decision, now time.Time) int {
-	if w.st.Paused || w.shutting || w.holds > 0 || !d.Admit {
+	// The budget samples occupancy before pollJobs. Full means that was
+	// the only block. Count slots again under the same lock as admission.
+	if w.st.Paused || w.shutting || w.holds > 0 || d.Evict || (!d.Admit && !d.Full) {
 		return 0
 	}
 	free := d.Slots - w.usedSlotsLocked()
