@@ -8,10 +8,11 @@ import (
 	"github.com/Students-of-Local/tentmaker/internal/mobile"
 )
 
-const usageInit = `tentmaker init mobile [PATH] [--write] [--device-family universal|iphone|ipad] [--sign-mode unsigned|api-key|p12] [--json]
+const usageInit = `tentmaker init mobile [PATH] [--write] [--device-tests] [--device-family universal|iphone|ipad] [--sign-mode unsigned|api-key|p12] [--json]
 
 Detect a mobile repository (Xcode, Gradle, Flutter, React Native, Expo,
-Capacitor) and preview or write cached Tentmaker Android and iOS/iPadOS workflows.`
+Capacitor) and preview or write cached Tentmaker Android and iOS/iPadOS workflows.
+Use --device-tests alone for native simulator and emulator checks instead of packaging.`
 
 func (a *app) cmdInit(args []string) (any, error) {
 	if len(args) == 0 {
@@ -25,6 +26,7 @@ func (a *app) cmdInit(args []string) (any, error) {
 		return nil, usage("tentmaker init mobile [PATH] [--write]", "unknown init target %q", args[0])
 	}
 	f := a.flags("init mobile", usageInit)
+	tests := f.Bool("device-tests", false, "generate native device tests only")
 	write := f.Bool("write", false, "write workflow files into the repository")
 	family := f.String("device-family", "universal", "universal, iphone or ipad")
 	signMode := f.String("sign-mode", "unsigned", "unsigned, api-key or p12")
@@ -38,13 +40,22 @@ func (a *app) cmdInit(args []string) (any, error) {
 	} else if wd, err := a.env.Getwd(); err == nil {
 		dir = wd
 	}
-	p := mobile.Detect(dir)
-	if !p.HasAndroid && !p.HasIOS {
-		return nil, fail("run from a repo with android/, ios/, pubspec.yaml, or an Xcode/Gradle project", "no Android or iOS/iPadOS project found in %s", dir)
+	var p mobile.Project
+	var files []mobile.GeneratedFile
+	if *tests {
+		if *family != "universal" || *signMode != "unsigned" {
+			return nil, usage("omit packaging options", "--device-tests uses the runner's test devices and debug configuration")
+		}
+		p, files, err = mobile.DeviceTests(dir)
+	} else {
+		p = mobile.Detect(dir)
+		if !p.HasAndroid && !p.HasIOS {
+			return nil, fail("run from a repo with android/, ios/, pubspec.yaml, or an Xcode/Gradle project", "no Android or iOS/iPadOS project found in %s", dir)
+		}
+		files, err = mobile.GenerateWorkflows(p, mobile.WorkflowOpts{DeviceFamily: *family, SignMode: *signMode})
 	}
-	files, err := mobile.GenerateWorkflows(p, mobile.WorkflowOpts{DeviceFamily: *family, SignMode: *signMode})
 	if err != nil {
-		return nil, usage("use --device-family universal|iphone|ipad and --sign-mode unsigned|api-key|p12", "%v", err)
+		return nil, usage("see tentmaker init mobile --help", "%v", err)
 	}
 	var written []string
 	if *write {
