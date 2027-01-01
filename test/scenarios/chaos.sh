@@ -19,7 +19,7 @@ BB=$(branch b)
 BC1=$(branch c1)
 BC2=$(branch c2)
 BD=$(branch d)
-tm_repo_add "$BA" "$BB" "$BC1" "$BC2" "$BD"
+tm_repo_add_fresh "$BA" "$BB" "$BC1" "$BC2" "$BD"
 
 # a: kill -9 mid-job.
 c=$(mk_commit "$BASE" long.yml "kill")
